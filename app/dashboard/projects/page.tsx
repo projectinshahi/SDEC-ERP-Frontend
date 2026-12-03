@@ -21,6 +21,7 @@ import {
 import { classNames } from '@/lib/utils';
 import { useToast } from '@/lib/hooks/useToast';
 import { PermissionGuard } from '@/components/permissions/PermissionGuard';
+import { DownloadProjectsReportButton } from '@/components/projects/DownloadProjectsReportButton';
 import { PermissionPageGuard } from '@/components/permissions/PermissionPageGuard';
 import { ViewToggle } from '@/components/ViewToggle';
 import { useViewMode } from '@/lib/hooks/useViewMode';
@@ -28,7 +29,7 @@ import { ProjectCard, Project } from '@/components/projects/ProjectCard';
 import { ProjectList } from '@/components/projects/ProjectList';
 import { CreateProjectModal, ProjectFormData } from '@/components/projects/CreateProjectModal';
 import { fetchProjects, createProjectApi, updateProjectApi, archiveProjectApi, restoreProjectApi, deleteProjectApi } from '@/lib/api/projects';
-import { projectTabBucket, PROJECT_STATUSES, type ProjectTab } from '@/lib/projects/projectStatus';
+import { projectTabBucket, countProjectStatuses, PROJECT_STATUSES, type ProjectTab } from '@/lib/projects/projectStatus';
 
 export default function ProjectsPage() {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -158,11 +159,7 @@ export default function ProjectsPage() {
   );
 
   // Live tab counts. "All" = every project; each status tab counts its own bucket.
-  const tabCounts: Record<string, number> = { all: projects.length };
-  for (const p of projects) {
-    const bucket = projectTabBucket(p);
-    tabCounts[bucket] = (tabCounts[bucket] || 0) + 1;
-  }
+  const tabCounts = countProjectStatuses(projects);
 
   // Distinct categories present in the loaded projects (live) for the filter.
   const categoryOptions = Array.from(
@@ -205,17 +202,21 @@ export default function ProjectsPage() {
             Manage your teams, view active workloads, and track project lifecycle deliverables at a glance.
           </p>
         </div>
-        <PermissionGuard require="project.create">
-          <Button 
-            variant="primary" 
-            size="lg"
-            onClick={handleOpenCreateModal}
-            className="shadow-sm shadow-blue-500/10 cursor-pointer self-start sm:self-center"
-          >
-            <Plus size={18} className="stroke-[2.5]" />
-            Create Project
-          </Button>
-        </PermissionGuard>
+        <div className="flex flex-wrap items-stretch gap-3 self-start sm:self-center">
+          {/* One consolidated PDF of ALL the user's projects — ignores the search/tab/category filters below. */}
+          <DownloadProjectsReportButton />
+          <PermissionGuard require="project.create">
+            <Button
+              variant="primary"
+              size="lg"
+              onClick={handleOpenCreateModal}
+              className="shadow-sm shadow-blue-500/10 cursor-pointer"
+            >
+              <Plus size={18} className="stroke-[2.5]" />
+              Create Project
+            </Button>
+          </PermissionGuard>
+        </div>
       </section>
 
       {/* Search & View Mode Filters Bar */}

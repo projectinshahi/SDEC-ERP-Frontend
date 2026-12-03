@@ -113,3 +113,21 @@ export function projectTabBucket(
   if (p.is_archived) return 'archived';
   return normalizeProjectStatus(p.status);
 }
+
+/**
+ * Projects per status tab, from each project's SAVED status (projectTabBucket) —
+ * never from dates. The ONE counting rule behind the Development Projects tabs, the
+ * Master Dashboard status filter and the Projects Overview PDF. `all` = every
+ * project; the nine status buckets are mutually exclusive and sum to it. (The
+ * Master Dashboard cards are tallied server-side by countProjectStatuses in the
+ * backend's project.controller.ts, which mirrors this rule; its selfcheck compares
+ * the two.)
+ */
+export function countProjectStatuses(
+  projects: ReadonlyArray<{ status?: string | null; is_archived?: boolean | null }>,
+): Record<ProjectTab, number> {
+  const counts = { all: projects.length } as Record<ProjectTab, number>;
+  for (const s of PROJECT_STATUSES) counts[s.value] = 0;
+  for (const p of projects) counts[projectTabBucket(p)]++;
+  return counts;
+}

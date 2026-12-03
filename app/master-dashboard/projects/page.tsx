@@ -14,17 +14,12 @@ import {
   CategoryBars, ActivityFeed, EmptyState,
 } from '@/components/master/MasterKit';
 import { ExportPdfButton } from '@/components/master/ExportPdfButton';
+import { DownloadProjectsReportButton } from '@/components/projects/DownloadProjectsReportButton';
 import type { DashboardReport } from '@/lib/pdf/dashboardPdf';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { Card, CardBody } from '@/components/Card';
 import { classNames } from '@/lib/utils';
-
-// ── Status vocabularies (mirror the backend, case-insensitive) ──────────────
-const ACTIVE = ['active', 'in_progress', 'in-progress', 'ongoing'];
-const COMPLETED = ['completed', 'complete', 'done', 'closed'];
-const ONHOLD = ['on-hold', 'on_hold', 'onhold', 'paused', 'hold'];
-const CANCELLED = ['cancelled', 'canceled'];
-const PLANNING = ['planning', 'planned', 'new', 'draft', 'not started', 'not_started', 'todo', 'backlog'];
+import { projectTabBucket, projectStatusLabel, projectStatusBadgeClass } from '@/lib/projects/projectStatus';
 
 // ── Badge tone palette (shared by Status + Category badges) ─────────────────
 const TONES: Record<string, string> = {
@@ -68,10 +63,8 @@ function projectCode(id: string, createdAt: string | null): string {
 
 /**
  * Whole days until `endDate` (sprint-derived due date); null when no date.
- * Uses UTC calendar parts so this matches the backend exactly — the KPI tally
- * (daysToEnd) and the `overdue` flag are both UTC, and the sprint endDate is a
- * UTC timestamp. Mixing in local parts here would let a row's At Risk/Delayed
- * badge disagree with its KPI card by a day on a non-UTC server.
+ * Uses UTC calendar parts so this matches the backend's UTC `overdue` flag and
+ * the UTC sprint endDate (local parts could be off by a day on a non-UTC server).
  */
 function daysUntil(endDate: string | null): number | null {
   if (!endDate) return null;
@@ -83,32 +76,19 @@ function daysUntil(endDate: string | null): number | null {
   return Math.round((b - a) / 86400000);
 }
 
-interface DerivedStatus { key: string; label: string; tone: string }
-
 /**
- * Health-oriented status shown in the table — derived live from the raw status,
- * archive flag, and the sprint-derived due date (never a stored display value).
+ * The status shown, counted and filtered on this page is the project's SAVED status
+ * (archived wins) — the same rule as the Development Projects tabs, the Projects
+ * Overview PDF and the backend card tally. Never derived from dates; schedule health
+ * stays visible in the Countdown column.
  */
-function derivedStatus(p: MasterProject): DerivedStatus {
-  const s = (p.status || '').toLowerCase();
-  if (p.isArchived) return { key: 'archived', label: 'Archived', tone: 'slate' };
-  if (COMPLETED.includes(s)) return { key: 'completed', label: 'Completed', tone: 'emerald' };
-  if (CANCELLED.includes(s)) return { key: 'cancelled', label: 'Cancelled', tone: 'rose' };
-  if (ONHOLD.includes(s)) return { key: 'on-hold', label: 'On Hold', tone: 'violet' };
-  if (p.overdue) return { key: 'delayed', label: 'Delayed', tone: 'rose' };
-  const days = daysUntil(p.endDate);
-  if (days !== null && days <= 7) return { key: 'at-risk', label: 'At Risk', tone: 'amber' };
-  if (PLANNING.includes(s)) return { key: 'planning', label: 'Planning', tone: 'indigo' };
-  return { key: 'on-track', label: 'On Track', tone: 'emerald' };
-}
+const statusBucket = (p: MasterProject) => projectTabBucket({ status: p.status, is_archived: p.isArchived });
 
 /** Status-filter predicate. Archived rows are hidden unless explicitly filtered. */
 function matchesStatusFilter(p: MasterProject, filter: string): boolean {
   if (filter === 'archived') return p.isArchived;
   if (p.isArchived) return false;
-  if (filter === 'all') return true;
-  if (filter === 'in-progress') return ACTIVE.includes((p.status || '').toLowerCase());
-  return derivedStatus(p).key === filter; // on-track | at-risk | completed
+  return filter === 'all' || statusBucket(p) === filter;
 }
 
 export default function MasterProjectsPage() {
@@ -184,7 +164,7 @@ export default function MasterProjectsPage() {
         columns: ['#', 'Project', 'Client', 'Category', 'Progress', 'Status', 'Team', 'Due Date', 'Owner'],
         rows: filtered.map((p, i) => [
           i + 1, p.name, p.client || '—', p.category || '—', `${p.progress}%`,
-          derivedStatus(p).label, p.memberCount, fmtDate(p.endDate) || '—', p.owner?.name || 'Unassigned',
+          projectStatusLabel(statusBucket(p)), p.memberCount, fmtDate(p.endDate) || '—', p.owner?.name || 'Unassigned',
         ]),
       },
       {
@@ -203,17 +183,24 @@ export default function MasterProjectsPage() {
         icon={Briefcase}
         title="Project Dashboard"
         subtitle="Organization-wide view of every enterprise project, health metric, and resource allocation — live."
-        actions={<ExportPdfButton build={buildReport} />}
+        actions={
+          <div className="flex flex-wrap items-stretch gap-3">
+            {/* Same consolidated report as the Development Projects page. */}
+            <DownloadProjectsReportButton />
+            <ExportPdfButton build={buildReport} />
+          </div>
+        }
       />
 
       {/* PROJECT STATUS — 10 live KPI cards (5 per row on desktop, 3 on tablet,
-          2 on mobile). Counts come from the backend tally that mirrors the
-          per-row status badges, so cards and badges always agree. Each card is
+          2 on mobile). Counts come from the backend tally of each project's SAVED
+          status — the same rule as the per-row badges, the Development Projects
+          tabs and the Projects Overview PDF, so they always agree. Each card is
           a live filter: clicking it filters the list below (and the dropdown)
           to that status; the active card is highlighted. */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
         <StatCard label="Total" value={stats.total} icon={FolderOpen} tone="blue" active={statusFilter === 'all'} onClick={() => selectStatus('all')} />
-        <StatCard label="Active" value={stats.active} icon={Target} tone="blue" active={statusFilter === 'in-progress'} onClick={() => selectStatus('in-progress')} />
+        <StatCard label="Active" value={stats.active} icon={Target} tone="blue" active={statusFilter === 'active'} onClick={() => selectStatus('active')} />
         <StatCard label="On Track" value={stats.onTrack} icon={TrendingUp} tone="emerald" active={statusFilter === 'on-track'} onClick={() => selectStatus('on-track')} />
         <StatCard label="At Risk" value={stats.atRisk} icon={AlertCircle} tone="amber" alert={stats.atRisk > 0} active={statusFilter === 'at-risk'} onClick={() => selectStatus('at-risk')} />
         <StatCard label="Delayed" value={stats.delayed} icon={AlertTriangle} tone="rose" alert={stats.delayed > 0} active={statusFilter === 'delayed'} onClick={() => selectStatus('delayed')} />
@@ -243,7 +230,7 @@ export default function MasterProjectsPage() {
             className="py-2 px-3 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-sm text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           >
             <option value="all">All Statuses</option>
-            <option value="in-progress">Active</option>
+            <option value="active">Active</option>
             <option value="on-track">On Track</option>
             <option value="at-risk">At Risk</option>
             <option value="delayed">Delayed</option>
@@ -370,7 +357,7 @@ function ProjectMobileCard({ p, index }: { p: MasterProject; index: number }) {
   // `from=master` lets the (shared) project details page render Master-Dashboard
   // breadcrumbs/back-navigation instead of the Development hierarchy.
   const open = () => router.push(`/dashboard/projects/${p.id}?from=master`);
-  const ds = derivedStatus(p);
+  const status = statusBucket(p);
   const due = fmtDate(p.endDate);
   return (
     <div
@@ -396,8 +383,8 @@ function ProjectMobileCard({ p, index }: { p: MasterProject; index: number }) {
             </div>
           </div>
         </div>
-        <span className={classNames('shrink-0 inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap border', TONES[ds.tone])}>
-          {ds.label}
+        <span className={classNames('shrink-0 inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap border', projectStatusBadgeClass(status))}>
+          {projectStatusLabel(status)}
         </span>
       </div>
 
@@ -447,7 +434,7 @@ function ProjectTableRow({ p, index }: { p: MasterProject; index: number }) {
   // `from=master` lets the (shared) project details page render Master-Dashboard
   // breadcrumbs/back-navigation instead of the Development hierarchy.
   const open = () => router.push(`/dashboard/projects/${p.id}?from=master`);
-  const ds = derivedStatus(p);
+  const status = statusBucket(p);
   return (
     <tr
       onClick={open}
@@ -474,10 +461,10 @@ function ProjectTableRow({ p, index }: { p: MasterProject; index: number }) {
       {/* Progress bar + % with point completion beneath (self-contained) */}
       <Td><ProgressCell value={p.progress} completed={p.completedPoints} total={p.totalPoints} /></Td>
 
-      {/* Status badge (derived) */}
+      {/* Status badge (saved status) */}
       <Td>
-        <span className={classNames('inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap border', TONES[ds.tone])}>
-          {ds.label}
+        <span className={classNames('inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap border', projectStatusBadgeClass(status))}>
+          {projectStatusLabel(status)}
         </span>
       </Td>
 
@@ -628,7 +615,8 @@ function RowActions({ id }: { id: string }) {
     const r = btnRef.current?.getBoundingClientRect();
     if (!r) return;
     const width = 200;
-    setMenu({ top: r.bottom + 6, left: Math.max(8, r.right - width) });
+    // Keep the whole menu on screen even when the ⋮ sits under the table's horizontal scroll.
+    setMenu({ top: r.bottom + 6, left: Math.max(8, Math.min(r.right, window.innerWidth - 8) - width) });
   };
   const go = (e: React.MouseEvent) => {
     e.stopPropagation();
