@@ -29,7 +29,11 @@ import { ProjectCard, Project } from '@/components/projects/ProjectCard';
 import { ProjectList } from '@/components/projects/ProjectList';
 import { CreateProjectModal, ProjectFormData } from '@/components/projects/CreateProjectModal';
 import { fetchProjects, createProjectApi, updateProjectApi, archiveProjectApi, restoreProjectApi, deleteProjectApi } from '@/lib/api/projects';
-import { projectTabBucket, countProjectStatuses, PROJECT_STATUSES, type ProjectTab } from '@/lib/projects/projectStatus';
+import { projectTabBucket, countProjectStatuses, PROJECT_STATUSES, type ProjectStatus, type ProjectTab } from '@/lib/projects/projectStatus';
+import { useProjectStatusMove } from '@/lib/hooks/useProjectStatusMove';
+import { usePermissions } from '@/lib/hooks/usePermissions';
+import { useAuth } from '@/lib/hooks/useAuth';
+import { isSuperAdmin as isGlobalAdminRole } from '@/lib/permissions/permission.utils';
 
 export default function ProjectsPage() {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -49,6 +53,30 @@ export default function ProjectsPage() {
   const [projectToDelete, setProjectToDelete] = useState<Project | null>(null);
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
   const { toast } = useToast();
+  const { user } = useAuth();
+  const { hasPermission, isSuperAdmin } = usePermissions();
+
+  // Drag a project onto a status tab (or use its status dropdown) to change its
+  // SAVED status. Who may do it mirrors the server (PATCH /projects/:id/status, same
+  // guards as Edit): project.edit + project role admin/editor, global admins bypass.
+  // Moves into or out of Archived also need project.delete, like the Archive /
+  // Restore buttons on this page. The server stays the authority (403 → rollback).
+  const canEditProjects = hasPermission('project.edit');
+  const canArchiveProjects = hasPermission('project.delete');
+  const globalAdmin = isSuperAdmin || String(user?.role ?? '').split(',').some((r) => isGlobalAdminRole(r));
+  const statusMove = useProjectStatusMove<Project>({
+    statusOf: projectTabBucket,
+    canMove: (p, to) =>
+      canEditProjects &&
+      (globalAdmin || !!p.memberDetails?.some((m) => String(m.userId) === String(user?.id) && (m.role === 'admin' || m.role === 'editor'))) &&
+      (canArchiveProjects || (projectTabBucket(p) !== 'archived' && to !== 'archived')),
+    // Optimistic: tabs, counts and badges move at once; `null` puts the original back.
+    apply: (p, to) =>
+      setProjects((ps) => ps.map((x) => (x.id !== p.id ? x
+        : to ? { ...x, status: to, is_archived: to === 'archived' }
+        : { ...x, status: p.status, is_archived: p.is_archived }))),
+  });
+  const draggedProject = projects.find((p) => p.id === statusMove.draggingId);
 
   const loadProjects = async () => {
     setIsLoading(true);
@@ -266,15 +294,21 @@ export default function ProjectsPage() {
         {([{ key: 'all', label: 'All' }, ...PROJECT_STATUSES.map((s) => ({ key: s.value, label: s.label }))] as { key: ProjectTab; label: string }[]).map((tab) => {
           const selected = activeTab === tab.key;
           const count = tabCounts[tab.key] || 0;
+          const drop = tab.key === 'all' ? null : statusMove.dropTarget(tab.key as ProjectStatus);
           return (
             <button
               key={tab.key}
+              {...drop?.props}
               onClick={() => setActiveTab(tab.key)}
               className={classNames(
                 'shrink-0 px-5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 transition-all cursor-pointer flex items-center gap-2 select-none focus:outline-none whitespace-nowrap',
                 selected
                   ? 'border-blue-600 text-blue-600 dark:border-blue-500 dark:text-blue-400 font-bold bg-white dark:bg-gray-800/40 rounded-t-lg'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
+                  : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200',
+                // While dragging: every status that accepts the drop is outlined; the one under the pointer is filled.
+                drop?.over
+                  ? 'ring-2 ring-inset ring-blue-500 bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-200 rounded-t-lg'
+                  : drop?.valid && 'outline-dashed outline-1 -outline-offset-4 outline-blue-400 rounded-t-lg',
               )}
             >
               <span>{tab.label}</span>
@@ -290,6 +324,9 @@ export default function ProjectsPage() {
           );
         })}
       </div>
+      <p aria-live="polite" className="sr-only">
+        {draggedProject ? `Moving ${draggedProject.name}. Drop it on a status tab to change its status.` : ''}
+      </p>
 
       {/* Main Content Displays & UI States */}
       <div className="min-h-[400px]">
@@ -388,6 +425,7 @@ export default function ProjectsPage() {
                     onArchive={handleOpenArchiveModal}
                     onRestore={handleRestoreClick}
                     onDelete={handleOpenDeleteModal}
+                    statusMove={statusMove}
                   />
                 ))}
               </div>
@@ -398,6 +436,7 @@ export default function ProjectsPage() {
                 onArchive={handleOpenArchiveModal}
                 onRestore={handleRestoreClick}
                 onDelete={handleOpenDeleteModal}
+                statusMove={statusMove}
               />
             )}
           </div>

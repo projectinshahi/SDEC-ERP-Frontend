@@ -5,7 +5,9 @@ import Link from 'next/link';
 import { Calendar, User, Pencil, Archive, ArchiveRestore, Trash2 } from 'lucide-react';
 import { usePermissions } from '@/lib/hooks/usePermissions';
 import { classNames } from '@/lib/utils';
-import { ProjectStatus, projectStatusLabel, projectStatusBadgeClass, projectCategoryBadgeClass } from '@/lib/projects/projectStatus';
+import { ProjectStatus, projectTabBucket, projectCategoryBadgeClass } from '@/lib/projects/projectStatus';
+import type { ProjectStatusMove } from '@/lib/hooks/useProjectStatusMove';
+import { ProjectStatusSelect } from './ProjectStatusSelect';
 
 export interface Project {
   id: string;
@@ -40,6 +42,8 @@ interface ProjectCardProps {
   onArchive?: (project: Project, e: React.MouseEvent) => void;
   onRestore?: (project: Project, e: React.MouseEvent) => void;
   onDelete?: (project: Project, e: React.MouseEvent) => void;
+  /** Drag-to-status-tab + status dropdown (Projects page). Omit for a read-only badge. */
+  statusMove?: ProjectStatusMove<Project>;
 }
 
 // Helper to get a stable background color based on name initials
@@ -61,7 +65,7 @@ const getAvatarBgColor = (name: string) => {
   return colors[index];
 };
 
-export function ProjectCard({ project, onEdit, onArchive, onRestore, onDelete }: ProjectCardProps) {
+export function ProjectCard({ project, onEdit, onArchive, onRestore, onDelete, statusMove }: ProjectCardProps) {
   const { hasPermission } = usePermissions();
   const canEdit = hasPermission('project.edit');
   const canDelete = hasPermission('project.delete');
@@ -80,10 +84,33 @@ export function ProjectCard({ project, onEdit, onArchive, onRestore, onDelete }:
     }
   };
 
+  const status = projectTabBucket(project);
+  const drag = statusMove?.dragSource(project);
+  const saving = statusMove?.savingId === project.id;
+  // Saved status as a badge, or (when the user may change it) a badge-styled dropdown.
+  const statusBadge = (
+    <ProjectStatusSelect
+      value={status}
+      projectName={project.name}
+      className="font-semibold tracking-wide text-[10px] px-2 py-0.5"
+      editable={!!statusMove?.canMove(project)}
+      saving={saving}
+      isAllowed={(to) => !!statusMove?.canMove(project, to)}
+      onChange={statusMove ? (to) => void statusMove.changeStatus(project, to) : undefined}
+    />
+  );
+
   return (
     <Link href={`/dashboard/projects/${project.id}`}>
       <div 
-        className="group flex flex-col justify-between bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700/60 p-5 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 cursor-pointer h-full min-h-[180px]"
+        {...drag}
+        aria-busy={saving || undefined}
+        className={classNames(
+          'group flex flex-col justify-between bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700/60 p-5 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 h-full min-h-[180px]',
+          drag?.draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
+          statusMove?.draggingId === project.id && 'opacity-50 ring-2 ring-blue-400/60',
+          saving && 'opacity-70',
+        )}
         role="button"
         tabIndex={0}
         aria-label={`Project: ${project.name}, Status: ${project.status}`}
@@ -127,9 +154,7 @@ export function ProjectCard({ project, onEdit, onArchive, onRestore, onDelete }:
                       <Trash2 size={13} className="stroke-[2.5]" />
                     </button>
                   )}
-                  <span className={classNames('inline-flex items-center font-semibold tracking-wide text-[10px] px-2 py-0.5 rounded-md border whitespace-nowrap', projectStatusBadgeClass(project.status))}>
-                    {projectStatusLabel(project.status)}
-                  </span>
+                  {statusBadge}
                 </>
               ) : (
                 <>
@@ -163,9 +188,7 @@ export function ProjectCard({ project, onEdit, onArchive, onRestore, onDelete }:
                       <Archive size={13} className="stroke-[2.5]" />
                     </button>
                   )}
-                  <span className={classNames('inline-flex items-center font-semibold tracking-wide text-[10px] px-2 py-0.5 rounded-md border whitespace-nowrap', projectStatusBadgeClass(project.status))}>
-                    {projectStatusLabel(project.status)}
-                  </span>
+                  {statusBadge}
                 </>
               )}
             </div>

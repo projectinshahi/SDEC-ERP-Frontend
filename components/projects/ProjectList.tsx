@@ -6,7 +6,9 @@ import { Calendar, User, Pencil, Archive, ArchiveRestore, Trash2 } from 'lucide-
 import { Project } from './ProjectCard';
 import { usePermissions } from '@/lib/hooks/usePermissions';
 import { classNames } from '@/lib/utils';
-import { projectStatusLabel, projectStatusBadgeClass, projectCategoryBadgeClass } from '@/lib/projects/projectStatus';
+import { projectTabBucket, projectCategoryBadgeClass } from '@/lib/projects/projectStatus';
+import type { ProjectStatusMove } from '@/lib/hooks/useProjectStatusMove';
+import { ProjectStatusSelect } from './ProjectStatusSelect';
 
 interface ProjectListProps {
   projects: Project[];
@@ -14,6 +16,8 @@ interface ProjectListProps {
   onArchive?: (project: Project, e: React.MouseEvent) => void;
   onRestore?: (project: Project, e: React.MouseEvent) => void;
   onDelete?: (project: Project, e: React.MouseEvent) => void;
+  /** Drag-to-status-tab + status dropdown (Projects page). Omit for a read-only badge. */
+  statusMove?: ProjectStatusMove<Project>;
 }
 
 // Helper to get initials avatar background
@@ -35,7 +39,7 @@ const getAvatarBgColor = (name: string) => {
   return colors[index];
 };
 
-export function ProjectList({ projects, onEdit, onArchive, onRestore, onDelete }: ProjectListProps) {
+export function ProjectList({ projects, onEdit, onArchive, onRestore, onDelete, statusMove }: ProjectListProps) {
   const router = useRouter();
   const { hasPermission } = usePermissions();
   const canEdit = hasPermission('project.edit');
@@ -91,11 +95,21 @@ export function ProjectList({ projects, onEdit, onArchive, onRestore, onDelete }
           </tr>
         </thead>
         <tbody className="divide-y divide-gray-100 dark:divide-gray-700/30">
-          {projects.map((project) => (
+          {projects.map((project) => {
+            const drag = statusMove?.dragSource(project);
+            const saving = statusMove?.savingId === project.id;
+            return (
             <tr
               key={project.id}
+              {...drag}
+              aria-busy={saving || undefined}
               onClick={() => handleRowClick(project.id)}
-              className="hover:bg-blue-50/10 dark:hover:bg-blue-950/10 transition-colors duration-150 cursor-pointer group"
+              className={classNames(
+                'hover:bg-blue-50/10 dark:hover:bg-blue-950/10 transition-colors duration-150 group',
+                drag?.draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
+                statusMove?.draggingId === project.id && 'opacity-50 bg-blue-50/40 dark:bg-blue-950/20',
+                saving && 'opacity-70',
+              )}
               role="button"
               tabIndex={0}
               onKeyDown={(e) => {
@@ -160,9 +174,15 @@ export function ProjectList({ projects, onEdit, onArchive, onRestore, onDelete }
 
               {/* Status Badge */}
               <td className="px-6 py-4.5 whitespace-nowrap text-center">
-                <span className={classNames('inline-flex items-center font-semibold text-[10px] px-2.5 py-0.5 tracking-wide rounded-md border whitespace-nowrap', projectStatusBadgeClass(project.status))}>
-                  {projectStatusLabel(project.status)}
-                </span>
+                <ProjectStatusSelect
+                  value={projectTabBucket(project)}
+                  projectName={project.name}
+                  className="font-semibold text-[10px] px-2.5 py-0.5 tracking-wide"
+                  editable={!!statusMove?.canMove(project)}
+                  saving={saving}
+                  isAllowed={(to) => !!statusMove?.canMove(project, to)}
+                  onChange={statusMove ? (to) => void statusMove.changeStatus(project, to) : undefined}
+                />
               </td>
 
               {/* Category Badge */}
@@ -259,7 +279,8 @@ export function ProjectList({ projects, onEdit, onArchive, onRestore, onDelete }
                 </td>
               )}
             </tr>
-          ))}
+            );
+          })}
         </tbody>
       </table>
     </div>
