@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Loader2, X, CalendarDays, BarChart3 } from 'lucide-react';
+import { Loader2, X, CalendarDays, BarChart3, CalendarRange } from 'lucide-react';
 import { AttendanceHeader } from '@/components/hr/attendance/AttendanceHeader';
 import { AttendanceStatsRow } from '@/components/hr/attendance/AttendanceStats';
 import { AttendanceFiltersBar } from '@/components/hr/attendance/AttendanceFilters';
@@ -9,10 +9,11 @@ import { AttendanceTable } from '@/components/hr/attendance/AttendanceTable';
 import { BreakTimeCard } from '@/components/hr/attendance/BreakTimeCard';
 import { AttendanceEntryModal } from '@/components/hr/attendance/AttendanceEntryModal';
 import { AttendanceAnalyticsTab } from '@/components/hr/attendance/analytics/AttendanceAnalyticsTab';
+import { MonthlyAttendanceTab } from '@/components/hr/attendance/MonthlyAttendanceTab';
 import { AttendanceRecord } from '@/lib/hr/attendance.types';
 import { useAttendance } from '@/lib/hr/useAttendance';
 
-type AttendanceTab = 'daily' | 'analytics';
+type AttendanceTab = 'daily' | 'monthly' | 'analytics';
 
 const tabButtonClass = (active: boolean) =>
   `inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold transition ${
@@ -199,12 +200,15 @@ export default function AttendancePage() {
         <button className={tabButtonClass(tab === 'daily')} onClick={() => setTab('daily')}>
           <CalendarDays size={15} /> Daily Attendance
         </button>
+        <button className={tabButtonClass(tab === 'monthly')} onClick={() => setTab('monthly')}>
+          <CalendarRange size={15} /> Monthly View
+        </button>
         <button className={tabButtonClass(tab === 'analytics')} onClick={() => setTab('analytics')}>
           <BarChart3 size={15} /> Analytics
         </button>
       </div>
 
-      {tab === 'daily' ? dailyBody : <AttendanceAnalyticsTab employees={employees} />}
+      {tab === 'daily' ? dailyBody : tab === 'monthly' ? <MonthlyAttendanceTab employees={employees} /> : <AttendanceAnalyticsTab employees={employees} />}
     </div>
   );
 }

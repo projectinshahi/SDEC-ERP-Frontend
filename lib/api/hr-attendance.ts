@@ -129,6 +129,33 @@ export async function fetchMyAttendance(startDate: string, endDate: string): Pro
   return res.data;
 }
 
+/* ── HR: one employee's month ─────────────────────────────────────────────────
+ * GET /hr/attendance/monthly — gated by hr.attendance.view (same as the list).
+ * Counted days/totals are the My Attendance rules; every other date is labelled. */
+export type MonthlyDayKind = 'recorded' | 'no_record' | 'weekly_off' | 'holiday' | 'before_join' | 'future';
+export interface MonthlyAttendanceDay {
+  date: string;   // YYYY-MM-DD
+  dow: number;    // 0=Sun … 6=Sat
+  kind: MonthlyDayKind;
+  holiday: string | null;
+  attendance: MyAttendanceDay | null; // only when kind === 'recorded'
+}
+export interface MonthlyAttendanceResponse {
+  employee: { id: number; name: string | null; employee_code: string; department: string | null; designation: string | null; join_date: string | null; employment_status: string | null };
+  month: string;  // YYYY-MM
+  summary: NonNullable<MyAttendanceResponse['summary']> & {
+    noRecord: number; holidays: number; weeklyOffs: number; upcoming: number; beforeJoin: number;
+  };
+  days: MonthlyAttendanceDay[];
+}
+
+export async function fetchEmployeeMonthlyAttendance(employeeId: number, month: string): Promise<MonthlyAttendanceResponse> {
+  const res = await apiClient.get<{ success: boolean } & MonthlyAttendanceResponse>(
+    `/hr/attendance/monthly?employeeId=${employeeId}&month=${encodeURIComponent(month)}`,
+  );
+  return res.data;
+}
+
 /**
  * GET /hr/attendance/summary
  * Fetch aggregated status counts.
