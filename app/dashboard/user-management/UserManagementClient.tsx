@@ -147,6 +147,7 @@ export function UserManagementClient() {
         roles: u.role ? u.role.split(',').map((r) => r.trim()).filter(Boolean) : [],
         status: String(u.status).toLowerCase() as 'active' | 'inactive',
         createdAt: u.createdAt ?? '',
+        projectDesignation: u.project_designation ?? null,
       })));
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Failed to load users from the database.');
@@ -483,7 +484,10 @@ export function UserManagementClient() {
                           <td className="py-3 px-5">
                             <div className="flex items-center gap-3">
                               <div className={classNames('w-9 h-9 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0', av.color)}>{av.initials}</div>
-                              <span className="font-semibold text-slate-900 whitespace-nowrap">{u.name}</span>
+                              <div>
+                                <span className="font-semibold text-slate-900 whitespace-nowrap">{u.name}</span>
+                                {u.projectDesignation && <span className="block text-xs text-slate-500" title="Project designation">{u.projectDesignation}</span>}
+                              </div>
                             </div>
                           </td>
                           <td className="py-3 px-5 text-slate-500">{u.email}</td>

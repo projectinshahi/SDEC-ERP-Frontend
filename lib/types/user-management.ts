@@ -12,7 +12,12 @@ export interface User {
   roles: string[];
   status: 'active' | 'inactive';
   createdAt: string;
+  /** How the user appears on project assignments / the Projects report (e.g. Developer). Not a permission. */
+  projectDesignation?: string | null;
 }
+
+/** Allowed project designations (the backend validates the same list). */
+export const PROJECT_DESIGNATIONS = ['Developer', 'Project Manager', 'Designer', 'Tester', 'Other'] as const;
 
 export interface Role {
   id: string;

@@ -83,8 +83,9 @@ export async function fetchProjectMembers(projectId: string): Promise<ProjectMem
 }
 
 /**
- * One project in the Projects Overview report. `assignees` already excludes global
- * Admin/SuperAdmin, and completed projects are already left out (both server-side).
+ * One project in the Projects Overview report (server-side: Completed / Planning /
+ * Cancelled projects left out). `assignees` = every member except the ERP system
+ * account, as "Name (Designation)" or just the name when no designation is set.
  */
 export interface ProjectsReportRow {
   id: string;
