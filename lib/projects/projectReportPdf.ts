@@ -4,13 +4,13 @@ import type { ProjectsReportRow } from '@/lib/api/projects';
 import { PROJECT_STATUSES, projectStatusLabel, projectTabBucket, countProjectStatuses, type ProjectStatus } from '@/lib/projects/projectStatus';
 
 /**
- * Projects Overview Report — ONE A4 (landscape) PDF of every NON-COMPLETED project
- * the user may see: header, status summary tiles, then a details table (name,
- * assigned members, status, status change reason, due date).
+ * Projects Overview Report — ONE A4 (landscape) PDF of every project the user may
+ * see except Completed, Planning and Cancelled ones: header, status summary tiles,
+ * then a details table (name, assigned members, status, status change reason, due date).
  *
- * Completed projects (normalised status, so 'done' / 'closed' too) are excluded —
+ * Those statuses (normalised, so 'done', 'planned', 'canceled' too) are excluded —
  * by the server AND again here (reportableProjects), so the tiles, the table and
- * the download toast all count the same rows. There is no Completed tile.
+ * the download toast all count the same rows. They have no tiles.
  *
  * Status = the same bucket the Projects page tabs use (projectTabBucket: the
  * normalised SAVED status), so the summary counts always add up to the total and
@@ -72,9 +72,12 @@ export function reportDateLabel(v?: string | null): string {
   return Number.isNaN(d.getTime()) ? s : format(d, 'dd/MM/yyyy');
 }
 
-/** The rows the report prints: completed projects dropped (defensive — the server already drops them). */
+/** Statuses the report leaves out (the server drops them too). */
+export const REPORT_EXCLUDED_STATUSES: ReadonlySet<ProjectStatus> = new Set<ProjectStatus>(['completed', 'planning', 'cancelled']);
+
+/** The rows the report prints: excluded statuses dropped (defensive — the server already drops them). */
 export const reportableProjects = (rows: ProjectsReportRow[]): ProjectsReportRow[] =>
-  rows.filter((r) => projectTabBucket(r) !== 'completed');
+  rows.filter((r) => !REPORT_EXCLUDED_STATUSES.has(projectTabBucket(r)));
 
 /** Counts per status bucket + total, computed from exactly the rows in the report. */
 export function projectsReportSummary(rows: ProjectsReportRow[]): { total: number; counts: Record<ProjectStatus, number> } {
@@ -152,7 +155,7 @@ export async function buildProjectsReportPdf(rows: ProjectsReportRow[], generate
   text(TITLE, M, y, 22, true, C.ink);
   text(`Generated: ${generated}`, pageW - M, y + 2, 9.5, false, C.slate, 'right');
   text(`Total projects: ${total}`, pageW - M, y + 16, 9.5, true, C.ink, 'right');
-  text('Completed projects are excluded from this report.', pageW - M, y + 30, 8.5, false, C.slate, 'right');
+  text('Completed, Planning and Cancelled projects are excluded from this report.', pageW - M, y + 30, 8.5, false, C.slate, 'right');
   y += 28;
   text(ORGANIZATION_NAME, M, y, 12, true, C.brand);
   y += 22;
@@ -161,15 +164,15 @@ export async function buildProjectsReportPdf(rows: ProjectsReportRow[], generate
   doc.line(M, y, pageW - M, y);
   y += 16;
 
-  // ── B. Overall project summary: Total + one tile per status except Completed (always 0 here) — one row of 8 ──
+  // ── B. Overall project summary: Total + one tile per included status (excluded ones are always 0 here) — one row ──
   text('Project Summary', M, y, 12.5, true, C.ink);
   y += 22;
   const tiles = [
     { label: 'Total Projects', count: total, color: C.ink },
-    ...PROJECT_STATUSES.filter((s) => s.value !== 'completed')
+    ...PROJECT_STATUSES.filter((s) => !REPORT_EXCLUDED_STATUSES.has(s.value))
       .map((s) => ({ label: s.label, count: counts[s.value], color: STATUS_COLOR[s.value] })),
   ];
-  const perRow = 8, gap = 10, th = 46;
+  const perRow = tiles.length, gap = 10, th = 46;
   const tw = (W - gap * (perRow - 1)) / perRow;
   tiles.forEach((t, i) => {
     const x = M + (i % perRow) * (tw + gap);
@@ -269,7 +272,7 @@ export async function buildProjectsReportPdf(rows: ProjectsReportRow[], generate
 
 export const projectsReportFileName = (at = new Date()): string => `projects-overview-report-${format(at, 'yyyyMMdd-HHmm')}.pdf`;
 
-/** Saves the PDF; returns how many projects it lists (completed ones excluded). */
+/** Saves the PDF; returns how many projects it lists (excluded statuses left out). */
 export async function downloadProjectsReportPdf(rows: ProjectsReportRow[]): Promise<number> {
   const at = new Date();
   (await buildProjectsReportPdf(rows, at)).save(projectsReportFileName(at));
