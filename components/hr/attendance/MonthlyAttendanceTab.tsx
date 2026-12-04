@@ -43,7 +43,6 @@ const KIND_META: Record<Exclude<MonthlyDayKind, 'recorded'>, { label: string; ch
   no_record: { label: 'No record', chip: 'border border-dashed border-rose-300 text-rose-600 dark:border-rose-800 dark:text-rose-300', row: '' },
   weekly_off: { label: 'Weekly off', chip: 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400', row: 'bg-gray-50/80 dark:bg-gray-800/30' },
   holiday: { label: 'Holiday', chip: 'bg-teal-100 text-teal-700 dark:bg-teal-950/40 dark:text-teal-300', row: 'bg-teal-50/50 dark:bg-teal-950/10' },
-  before_join: { label: 'Before joining', chip: 'bg-slate-100 text-slate-400 dark:bg-slate-800/60 dark:text-slate-500', row: 'opacity-60' },
   future: { label: 'Upcoming', chip: 'border border-gray-200 text-gray-400 dark:border-gray-700 dark:text-gray-500', row: 'opacity-60' },
 };
 const LEGEND_STATUSES = ['present', 'late', 'late_after_lunch', 'half_day', 'leave_half_day', 'leave_full_day', 'absent'];
@@ -76,6 +75,11 @@ export function MonthlyAttendanceTab({ employees }: { employees: ApiEmployee[] }
   const [reload, setReload] = useState(0);
 
   const maxMonth = currentMonth();
+
+  // The page hides inactive employees by default: drop a selection that is no longer listed.
+  useEffect(() => {
+    if (employeeId && !employees.some((e) => e.id === employeeId)) { setEmployeeId(null); setData(null); }
+  }, [employees, employeeId]);
 
   useEffect(() => {
     if (!employeeId) return;
@@ -170,6 +174,15 @@ export function MonthlyAttendanceTab({ employees }: { employees: ApiEmployee[] }
             )}
           </div>
 
+          {data.notJoined ? (
+            <div className="flex flex-col items-center gap-2 rounded-xl border border-gray-200 bg-white py-16 text-center dark:border-gray-800 dark:bg-gray-900">
+              <CalendarDays className="h-8 w-8 text-gray-300 dark:text-gray-600" />
+              <p className="text-sm font-medium text-gray-600 dark:text-gray-300">Employee had not joined during this month.</p>
+              {data.employee.join_date && (
+                <p className="text-xs text-gray-400">Joined {formatDateLong(data.employee.join_date)}</p>
+              )}
+            </div>
+          ) : (<>
           {/* Summary */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             {cards.map((c) => (
@@ -223,6 +236,7 @@ export function MonthlyAttendanceTab({ employees }: { employees: ApiEmployee[] }
               </table>
             </div>
           </div>
+          </>)}
         </>
       ) : null}
     </div>

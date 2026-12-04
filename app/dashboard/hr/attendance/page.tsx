@@ -24,7 +24,8 @@ const tabButtonClass = (active: boolean) =>
 
 export default function AttendancePage() {
   const {
-    records, rawRecords, stats, employees,
+    records, rawRecords, stats, employees, allEmployees,
+    showInactive, setShowInactive, inactiveCount,
     isLoading, error,
     isSaving, saveError, successMsg, handleFormSave,
     selectedDate, setSelectedDate,
@@ -195,7 +196,8 @@ export default function AttendancePage() {
 
   return (
     <div className="space-y-6">
-      {/* Tab switcher */}
+      {/* Tab switcher + (Daily / Monthly) Show Inactive Employees toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex w-fit items-center gap-1 rounded-xl bg-gray-100 p-1 dark:bg-gray-800/60">
         <button className={tabButtonClass(tab === 'daily')} onClick={() => setTab('daily')}>
           <CalendarDays size={15} /> Daily Attendance
@@ -207,8 +209,24 @@ export default function AttendancePage() {
           <BarChart3 size={15} /> Analytics
         </button>
       </div>
+      {tab !== 'analytics' && (
+        <button
+          type="button"
+          role="switch"
+          aria-checked={showInactive}
+          onClick={() => setShowInactive(!showInactive)}
+          className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-600 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800"
+        >
+          <span className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition ${showInactive ? 'bg-blue-600' : 'bg-gray-300 dark:bg-gray-600'}`}>
+            <span className={`inline-block h-3 w-3 rounded-full bg-white shadow transition ${showInactive ? 'translate-x-3.5' : 'translate-x-0.5'}`} />
+          </span>
+          Show Inactive Employees
+          <span className="text-gray-400 dark:text-gray-500">({inactiveCount} {showInactive ? 'shown' : 'hidden'})</span>
+        </button>
+      )}
+      </div>
 
-      {tab === 'daily' ? dailyBody : tab === 'monthly' ? <MonthlyAttendanceTab employees={employees} /> : <AttendanceAnalyticsTab employees={employees} />}
+      {tab === 'daily' ? dailyBody : tab === 'monthly' ? <MonthlyAttendanceTab employees={employees} /> : <AttendanceAnalyticsTab employees={allEmployees} />}
     </div>
   );
 }
