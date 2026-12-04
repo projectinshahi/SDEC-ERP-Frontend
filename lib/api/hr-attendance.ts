@@ -140,6 +140,7 @@ export interface MonthlyAttendanceDay {
   kind: MonthlyDayKind;
   holiday: string | null;
   attendance: MyAttendanceDay | null; // only when kind === 'recorded'
+  note: string | null; // HR Note (attendance.notes) of this date's row, as stored; null when none
 }
 export interface MonthlyAttendanceResponse {
   employee: { id: number; name: string | null; employee_code: string; department: string | null; designation: string | null; join_date: string | null; employment_status: string | null };

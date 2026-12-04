@@ -220,6 +220,7 @@ export function MonthlyAttendanceTab({ employees }: { employees: ApiEmployee[] }
                     <th className="px-3 py-2.5">Check In</th>
                     <th className="px-3 py-2.5">Check Out</th>
                     <th className="px-3 py-2.5 text-right">Hours</th>
+                    <th className="px-3 py-2.5">HR Notes</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -230,6 +231,10 @@ export function MonthlyAttendanceTab({ employees }: { employees: ApiEmployee[] }
                       <td className="whitespace-nowrap px-3 py-2.5 text-gray-600 dark:text-gray-300">{d.attendance?.check_in ?? '—'}</td>
                       <td className="whitespace-nowrap px-3 py-2.5 text-gray-600 dark:text-gray-300">{d.attendance?.check_out ?? '—'}</td>
                       <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-gray-700 dark:text-gray-200">{fmtHours(d.attendance?.work_hours)}</td>
+                      {/* Full note, wrapped (keeps its line breaks); the table scrolls sideways on narrow screens */}
+                      <td className="px-3 py-2.5 text-xs leading-relaxed text-gray-600 dark:text-gray-300">
+                        <div className="min-w-[14rem] max-w-md whitespace-pre-wrap [overflow-wrap:anywhere]">{d.note ?? '—'}</div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>

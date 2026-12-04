@@ -21,7 +21,7 @@ export function DownloadProjectsReportButton({ className }: { className?: string
     if (busy) return;
     setBusy(true);
     try {
-      const n = await downloadProjectsReportPdf(await fetchProjectsReport()); // = rows in the PDF (completed excluded)
+      const n = await downloadProjectsReportPdf(await fetchProjectsReport()); // = rows in the PDF (completed / planning / cancelled excluded)
       toast(`Projects report downloaded (${n} ${n === 1 ? 'project' : 'projects'}).`, 'success');
     } catch (err) {
       console.error('Failed to generate the projects report:', err);
