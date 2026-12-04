@@ -128,6 +128,11 @@ function to12h(val: string): string {
   return `${String(h).padStart(2, '0')}:${m} ${meridiem}`;
 }
 
+/** Same rule as the Employees page: 'active' or on leave is current; any other
+ *  employment_status (inactive, resigned, terminated, …) is inactive. */
+const isInactiveEmployee = (e: ApiEmployee) =>
+  !['active', 'on_leave', 'on leave'].includes(String(e.employment_status ?? '').toLowerCase());
+
 /* ── Hook ───────────────────────────────────────────────────────────────────── */
 
 export function useAttendance() {
@@ -161,6 +166,8 @@ export function useAttendance() {
   const [filters, setFilters] = useState<AttendanceFilters>({
     search: '', department: 'All', status: 'All', date: TODAY,
   });
+  /* Inactive employees are hidden unless HR turns them on; OFF on every page open. */
+  const [showInactive, setShowInactiveState] = useState(false);
 
   /* ── Load data ───────────────────────────────────────────────────────────── */
   const loadAttendance = useCallback(async () => {
@@ -215,8 +222,20 @@ export function useAttendance() {
     return m;
   }, [approvedLeaves, selectedDate]);
 
+  const visibleEmployees = useMemo(
+    () => (showInactive ? employees : employees.filter((e) => !isInactiveEmployee(e))),
+    [employees, showInactive],
+  );
+  const inactiveCount = useMemo(() => employees.filter(isInactiveEmployee).length, [employees]);
+  /** Toggling clears the row selection so a bulk delete never hits rows that just became hidden. */
+  const setShowInactive = (on: boolean) => {
+    setShowInactiveState(on);
+    setSelectedIds([]);
+    setCurrentPage(1);
+  };
+
   const records = useMemo(() => {
-    return employees.map((emp) => {
+    return visibleEmployees.map((emp) => {
       // Real attendance record for this employee on the selected date, if any.
       const realRecord = adaptedRecords.find(
         (r) => r.employeeId === emp.employee_code && r.date === selectedDate
@@ -243,7 +262,7 @@ export function useAttendance() {
       const leaves = leaveByEmployee.get(emp.id);
       return leaves && leaves.length ? applyLeaveOverlay(base, leaves) : base;
     });
-  }, [employees, adaptedRecords, selectedDate, leaveByEmployee]);
+  }, [visibleEmployees, adaptedRecords, selectedDate, leaveByEmployee]);
 
   /* ── Modal helpers ────────────────────────────────────────────────────────── */
   /** Employee + date a NEW entry should start on (the per-row "Add Attendance" action). */
@@ -328,7 +347,7 @@ export function useAttendance() {
     return filtered.slice(start, start + ITEMS_PER_PAGE);
   }, [filtered, currentPage]);
 
-  const stats = useMemo(() => computeAttendanceStats(records, employees.length, selectedDate), [records, employees, selectedDate]);
+  const stats = useMemo(() => computeAttendanceStats(records, visibleEmployees.length, selectedDate), [records, visibleEmployees, selectedDate]);
 
   /* ── Selection ───────────────────────────────────────────────────────────── */
   const toggleSelectRow = (id: string) =>
@@ -373,8 +392,9 @@ export function useAttendance() {
   };
 
   return {
-    /* data */
-    records, rawRecords, stats, employees,
+    /* data — `employees` honours the Show Inactive toggle; `allEmployees` does not */
+    records, rawRecords, stats, employees: visibleEmployees, allEmployees: employees,
+    showInactive, setShowInactive, inactiveCount,
     /* loading / error */
     isLoading, error,
     /* form save */

@@ -131,8 +131,9 @@ export async function fetchMyAttendance(startDate: string, endDate: string): Pro
 
 /* ── HR: one employee's month ─────────────────────────────────────────────────
  * GET /hr/attendance/monthly — gated by hr.attendance.view (same as the list).
- * Counted days/totals are the My Attendance rules; every other date is labelled. */
-export type MonthlyDayKind = 'recorded' | 'no_record' | 'weekly_off' | 'holiday' | 'before_join' | 'future';
+ * Counted days/totals are the My Attendance rules; every other date is labelled.
+ * Days start at the join date: nothing before joining is listed or counted. */
+export type MonthlyDayKind = 'recorded' | 'no_record' | 'weekly_off' | 'holiday' | 'future';
 export interface MonthlyAttendanceDay {
   date: string;   // YYYY-MM-DD
   dow: number;    // 0=Sun … 6=Sat
@@ -143,8 +144,10 @@ export interface MonthlyAttendanceDay {
 export interface MonthlyAttendanceResponse {
   employee: { id: number; name: string | null; employee_code: string; department: string | null; designation: string | null; join_date: string | null; employment_status: string | null };
   month: string;  // YYYY-MM
+  /** The whole month is before the join date: no days, nothing counted. */
+  notJoined: boolean;
   summary: NonNullable<MyAttendanceResponse['summary']> & {
-    noRecord: number; holidays: number; weeklyOffs: number; upcoming: number; beforeJoin: number;
+    noRecord: number; holidays: number; weeklyOffs: number; upcoming: number;
   };
   days: MonthlyAttendanceDay[];
 }
