@@ -82,25 +82,25 @@ export async function fetchProjectMembers(projectId: string): Promise<ProjectMem
   return response.data;
 }
 
-/** One project in the Projects Overview report. `assignees` already excludes global Admin/SuperAdmin (server-side). */
+/**
+ * One project in the Projects Overview report. `assignees` already excludes global
+ * Admin/SuperAdmin, and completed projects are already left out (both server-side).
+ */
 export interface ProjectsReportRow {
   id: string;
   name: string;
-  description: string | null;
   status: string;
   is_archived: boolean | null;
-  category: string | null;
-  startDate: string | null;
+  /** Due date. */
   endDate: string | null;
-  updatedAt: string | null;
   assignees: string[];
   /** Reason given with the project's LATEST status change; null when none was given (or it never changed). */
   statusChangeReason: string | null;
 }
 
 /**
- * Every project the current user may see, in one request — never narrowed by the
- * page's search, status tab or category (same scope as GET /projects).
+ * Every non-completed project the current user may see, in one request — never
+ * narrowed by the page's search, status tab or category (same scope as GET /projects).
  */
 export async function fetchProjectsReport(): Promise<ProjectsReportRow[]> {
   const response = await apiClient.get<{ projects: ProjectsReportRow[] }>('/projects/report');

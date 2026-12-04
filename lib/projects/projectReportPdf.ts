@@ -4,10 +4,13 @@ import type { ProjectsReportRow } from '@/lib/api/projects';
 import { PROJECT_STATUSES, projectStatusLabel, projectTabBucket, countProjectStatuses, type ProjectStatus } from '@/lib/projects/projectStatus';
 
 /**
- * Projects Overview Report — ONE A4 (landscape) PDF of every project the user may
- * see: header, status summary tiles, then a details table (name, description,
- * assigned members, status, status change reason, category, start / due /
- * last-updated dates).
+ * Projects Overview Report — ONE A4 (landscape) PDF of every NON-COMPLETED project
+ * the user may see: header, status summary tiles, then a details table (name,
+ * assigned members, status, status change reason, due date).
+ *
+ * Completed projects (normalised status, so 'done' / 'closed' too) are excluded —
+ * by the server AND again here (reportableProjects), so the tiles, the table and
+ * the download toast all count the same rows. There is no Completed tile.
  *
  * Status = the same bucket the Projects page tabs use (projectTabBucket: the
  * normalised SAVED status), so the summary counts always add up to the total and
@@ -58,7 +61,7 @@ const tint = (c: RGB): RGB => c.map((v) => Math.round(v + (255 - v) * 0.92)) as 
 /**
  * dd/MM/yyyy. Stored project dates are 'YYYY-MM-DD' strings from a date input —
  * built as LOCAL dates (`new Date('2026-01-05')` is UTC midnight and shows the
- * previous day west of UTC). Timestamps (updatedAt) go through Date as-is.
+ * previous day west of UTC). Full timestamps go through Date as-is.
  * Missing → "Not set"; unparseable → shown as stored, never guessed.
  */
 export function reportDateLabel(v?: string | null): string {
@@ -69,9 +72,13 @@ export function reportDateLabel(v?: string | null): string {
   return Number.isNaN(d.getTime()) ? s : format(d, 'dd/MM/yyyy');
 }
 
+/** The rows the report prints: completed projects dropped (defensive — the server already drops them). */
+export const reportableProjects = (rows: ProjectsReportRow[]): ProjectsReportRow[] =>
+  rows.filter((r) => projectTabBucket(r) !== 'completed');
+
 /** Counts per status bucket + total, computed from exactly the rows in the report. */
 export function projectsReportSummary(rows: ProjectsReportRow[]): { total: number; counts: Record<ProjectStatus, number> } {
-  const counts = countProjectStatuses(rows); // same rule as the page tabs and the Master Dashboard
+  const counts = countProjectStatuses(reportableProjects(rows)); // same rule as the page tabs and the Master Dashboard
   return { total: counts.all, counts };
 }
 
@@ -109,22 +116,20 @@ function rasterText(text: string, sizePt: number, bold: boolean, italic: boolean
   return { url: canvas.toDataURL('image/png'), w: (canvas.width / PX_PER_PT) * scale, h: (canvas.height / PX_PER_PT) * scale };
 }
 
-// Details table columns (landscape A4: 770pt usable). Description takes the rest.
+// Details table columns (landscape A4: 770pt usable). Status Change Reason (free
+// text) takes the rest (240pt).
 const COLS = [
-  { key: 'no', title: '#', width: 22 },
-  { key: 'name', title: 'Project Name', width: 100 },
-  { key: 'description', title: 'Description', width: 0 },
-  { key: 'members', title: 'Assigned Members', width: 104 },
-  { key: 'status', title: 'Status', width: 62 },
-  { key: 'reason', title: 'Status Change Reason', width: 110 },
-  { key: 'category', title: 'Category', width: 60 },
-  { key: 'start', title: 'Start Date', width: 58 },
-  { key: 'due', title: 'Due Date', width: 58 },
-  { key: 'updated', title: 'Last Updated', width: 62 },
+  { key: 'no', title: '#', width: 24 },
+  { key: 'name', title: 'Project Name', width: 180 },
+  { key: 'members', title: 'Assigned Members', width: 150 },
+  { key: 'status', title: 'Status', width: 100 },
+  { key: 'reason', title: 'Status Change Reason', width: 0 },
+  { key: 'due', title: 'Due Date', width: 76 },
 ] as const;
 const COL = Object.fromEntries(COLS.map((c, i) => [c.key, i])) as Record<(typeof COLS)[number]['key'], number>;
 
 export async function buildProjectsReportPdf(rows: ProjectsReportRow[], generatedAt = new Date()): Promise<jsPDF> {
+  rows = reportableProjects(rows); // table, tiles and row lookups below all use the included rows
   // Loaded on demand — only when a report is actually downloaded.
   const [{ default: JsPDF }, { default: autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
   const doc = new JsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
@@ -147,6 +152,7 @@ export async function buildProjectsReportPdf(rows: ProjectsReportRow[], generate
   text(TITLE, M, y, 22, true, C.ink);
   text(`Generated: ${generated}`, pageW - M, y + 2, 9.5, false, C.slate, 'right');
   text(`Total projects: ${total}`, pageW - M, y + 16, 9.5, true, C.ink, 'right');
+  text('Completed projects are excluded from this report.', pageW - M, y + 30, 8.5, false, C.slate, 'right');
   y += 28;
   text(ORGANIZATION_NAME, M, y, 12, true, C.brand);
   y += 22;
@@ -155,14 +161,15 @@ export async function buildProjectsReportPdf(rows: ProjectsReportRow[], generate
   doc.line(M, y, pageW - M, y);
   y += 16;
 
-  // ── B. Overall project summary: Total + one tile per status (2 rows × 5) ──
+  // ── B. Overall project summary: Total + one tile per status except Completed (always 0 here) — one row of 8 ──
   text('Project Summary', M, y, 12.5, true, C.ink);
   y += 22;
   const tiles = [
     { label: 'Total Projects', count: total, color: C.ink },
-    ...PROJECT_STATUSES.map((s) => ({ label: s.label, count: counts[s.value], color: STATUS_COLOR[s.value] })),
+    ...PROJECT_STATUSES.filter((s) => s.value !== 'completed')
+      .map((s) => ({ label: s.label, count: counts[s.value], color: STATUS_COLOR[s.value] })),
   ];
-  const perRow = 5, gap = 10, th = 46;
+  const perRow = 8, gap = 10, th = 46;
   const tw = (W - gap * (perRow - 1)) / perRow;
   tiles.forEach((t, i) => {
     const x = M + (i % perRow) * (tw + gap);
@@ -187,14 +194,10 @@ export async function buildProjectsReportPdf(rows: ProjectsReportRow[], generate
     return [
       String(i + 1),
       r.name?.trim() || NOT_SET,
-      r.description?.trim() || NOT_SET,
       members,
       projectStatusLabel(projectTabBucket(r)) + (r.is_archived ? ' (Archived)' : ''),
       r.statusChangeReason?.trim() || NOT_PROVIDED,
-      r.category?.trim() || NOT_SET,
-      reportDateLabel(r.startDate),
       reportDateLabel(r.endDate),
-      reportDateLabel(r.updatedAt),
     ];
   });
   const rasters = new Map<string, Raster>(); // `${row}:${col}` → cell image
@@ -266,7 +269,9 @@ export async function buildProjectsReportPdf(rows: ProjectsReportRow[], generate
 
 export const projectsReportFileName = (at = new Date()): string => `projects-overview-report-${format(at, 'yyyyMMdd-HHmm')}.pdf`;
 
-export async function downloadProjectsReportPdf(rows: ProjectsReportRow[]): Promise<void> {
+/** Saves the PDF; returns how many projects it lists (completed ones excluded). */
+export async function downloadProjectsReportPdf(rows: ProjectsReportRow[]): Promise<number> {
   const at = new Date();
   (await buildProjectsReportPdf(rows, at)).save(projectsReportFileName(at));
+  return reportableProjects(rows).length;
 }
