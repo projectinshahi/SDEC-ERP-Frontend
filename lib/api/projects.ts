@@ -34,16 +34,18 @@ export async function updateProjectApi(id: string, data: any): Promise<any> {
 }
 
 /**
- * Change ONLY a project's saved status (drag-and-drop / status dropdown).
- * PATCH /projects/:id/status — same permission checks as updateProjectApi.
+ * Change ONLY a project's saved status (drag-and-drop / status dropdown), with an
+ * optional reason stored against that transition. PATCH /projects/:id/status —
+ * same permission checks as updateProjectApi. 409 = someone else changed it first.
  */
 export async function updateProjectStatusApi(
   id: string,
   status: string,
-): Promise<{ id: string; status: string; is_archived: boolean; updatedAt: string }> {
-  const response = await apiClient.patch<{ data: { id: string; status: string; is_archived: boolean; updatedAt: string } }>(
+  reason?: string | null,
+): Promise<{ id: string; status: string; is_archived: boolean; updatedAt: string; reason?: string | null }> {
+  const response = await apiClient.patch<{ data: { id: string; status: string; is_archived: boolean; updatedAt: string; reason?: string | null } }>(
     `/projects/${id}/status`,
-    { status },
+    { status, reason: reason?.trim() || null },
   );
   return response.data.data;
 }
@@ -92,6 +94,8 @@ export interface ProjectsReportRow {
   endDate: string | null;
   updatedAt: string | null;
   assignees: string[];
+  /** Reason given with the project's LATEST status change; null when none was given (or it never changed). */
+  statusChangeReason: string | null;
 }
 
 /**

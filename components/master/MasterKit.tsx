@@ -260,6 +260,7 @@ const TONES: Record<string, string> = {
   amber: 'text-amber-600 bg-amber-50 dark:bg-amber-900/20 dark:text-amber-400 border-amber-200 dark:border-amber-800/50',
   violet: 'text-violet-600 bg-violet-50 dark:bg-violet-900/20 dark:text-violet-400 border-violet-200 dark:border-violet-800/50',
   slate: 'text-slate-600 bg-slate-100 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700',
+  teal: 'text-teal-600 bg-teal-50 dark:bg-teal-900/20 dark:text-teal-400 border-teal-200 dark:border-teal-800/50',
 };
 
 export function StatCard({
@@ -510,6 +511,8 @@ export interface FeedActivity {
   type: string;
   description: string;
   created_at: string;
+  /** Optional reason recorded with a project status change. */
+  reason?: string | null;
 }
 
 function activityVisual(type: string): { icon: any; tint: string } {
@@ -550,6 +553,11 @@ export function ActivityFeed({
                     <p className="text-sm text-slate-800 dark:text-slate-200">
                       <span className="font-semibold">{act.actor}</span> {act.description}
                     </p>
+                    {act.reason && (
+                      <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 whitespace-pre-line break-words">
+                        <span className="font-semibold">Reason:</span> {act.reason}
+                      </p>
+                    )}
                     <p className="text-xs text-slate-500 mt-1">{new Date(act.created_at).toLocaleString()}</p>
                   </div>
                 </div>

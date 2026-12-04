@@ -176,6 +176,7 @@ export function ProjectList({ projects, onEdit, onArchive, onRestore, onDelete, 
               <td className="px-6 py-4.5 whitespace-nowrap text-center">
                 <ProjectStatusSelect
                   value={projectTabBucket(project)}
+                  archived={project.is_archived}
                   projectName={project.name}
                   className="font-semibold text-[10px] px-2.5 py-0.5 tracking-wide"
                   editable={!!statusMove?.canMove(project)}

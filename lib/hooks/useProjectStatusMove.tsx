@@ -1,9 +1,10 @@
 'use client';
 
-import { useRef, useState, type DragEvent } from 'react';
+import { useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { updateProjectStatusApi } from '@/lib/api/projects';
 import { projectStatusLabel, type ProjectStatus } from '@/lib/projects/projectStatus';
 import { useToast } from '@/lib/hooks/useToast';
+import { ProjectStatusChangeDialog } from '@/components/projects/ProjectStatusChangeDialog';
 
 const DRAG_TYPE = 'application/x-sdec-project';
 
@@ -33,19 +34,25 @@ export interface ProjectStatusMove<T> {
       onDrop: (e: DragEvent<HTMLElement>) => void;
     };
   };
-  /** The non-drag path (status dropdown) — same guards, same request. */
-  changeStatus: (p: T, to: ProjectStatus) => Promise<void>;
+  /** The non-drag path (status dropdown): same guards, same confirmation dialog. */
+  changeStatus: (p: T, to: ProjectStatus) => void;
+  /** The confirmation dialog (null when closed). Render it once on the page. */
+  dialog: ReactNode;
 }
 
 /**
  * Drag-and-drop (plus a dropdown fallback) for changing a project's SAVED status.
  * Shared by the Development Projects page and the Master Dashboard so both use the
- * same request (PATCH /projects/:id/status), guards and feedback.
+ * same request (PATCH /projects/:id/status), guards, dialog and feedback.
  *
- * - One update at a time: while a request is in flight, dragging is disabled and
- *   any further drop/change is ignored, so repeated drag events can't double-send.
- * - `apply(p, to)` updates the screen before the request; on failure it is called
- *   with `to = null` to put the original project back (rollback).
+ * - A drop or dropdown change only OPENS a confirmation dialog (project, from → to,
+ *   optional reason). Nothing moves until the user confirms; Cancel changes nothing.
+ * - One update at a time: while the dialog is open or a request is in flight,
+ *   dragging is disabled and further drops/changes are ignored, so repeated events
+ *   can't double-send.
+ * - On confirm, `apply(p, to)` updates the screen before the request; on failure it
+ *   is called with `to = null` to put the original project back (rollback), and the
+ *   dialog stays open with the error and the typed reason.
  * - `afterSave` runs once the server has saved (e.g. refetch server-computed counts).
  */
 export function useProjectStatusMove<T extends { id: string; name: string }>({
@@ -64,40 +71,69 @@ export function useProjectStatusMove<T extends { id: string; name: string }>({
   const [dragging, setDragging] = useState<T | null>(null);
   const [overStatus, setOverStatus] = useState<ProjectStatus | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
-  const savingRef = useRef(false); // synchronous guard — state updates land a render later
+  const [pending, setPending] = useState<{ p: T; from: ProjectStatus; to: ProjectStatus } | null>(null);
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  // Synchronous guards — state updates land a render later, so a fast double drop /
+  // double click could otherwise slip through twice.
+  const busyRef = useRef(false);   // dialog open or saving
+  const savingRef = useRef(false); // request in flight
 
   const endDrag = () => {
     setDragging(null);
     setOverStatus(null);
   };
 
-  const changeStatus = async (p: T, to: ProjectStatus) => {
-    if (savingRef.current) return;
-    const label = projectStatusLabel(to);
+  const changeStatus = (p: T, to: ProjectStatus) => {
+    if (busyRef.current) return;
     if (statusOf(p) === to) return; // dropping on the current status is a no-op
     if (!canMove(p, to)) {
-      toast(`You don't have permission to move "${p.name}" to ${label}.`, 'error');
+      toast(`You don't have permission to move "${p.name}" to ${projectStatusLabel(to)}.`, 'error');
       return;
     }
+    busyRef.current = true;
+    setReason('');
+    setError(null);
+    setPending({ p, from: statusOf(p), to });
+  };
+
+  const cancel = () => {
+    if (savingRef.current) return; // in flight: the dialog can't be dismissed
+    busyRef.current = false;
+    setPending(null);
+    setError(null);
+  };
+
+  const confirm = async () => {
+    if (!pending || savingRef.current) return;
     savingRef.current = true;
+    const { p, to } = pending;
+    const label = projectStatusLabel(to);
     setSavingId(p.id);
+    setError(null);
     apply?.(p, to);
     try {
-      await updateProjectStatusApi(p.id, to);
-      await afterSave?.(p, to);
-      toast(`"${p.name}" moved to ${label}.`, 'success');
+      await updateProjectStatusApi(p.id, to, reason);
     } catch (err) {
       apply?.(p, null);
-      const reason = err instanceof Error && err.message ? err.message : 'Please try again.';
-      toast(`Couldn't move "${p.name}" to ${label}: ${reason}`, 'error');
-    } finally {
-      savingRef.current = false;
+      const msg = err instanceof Error && err.message ? err.message : 'Please try again.';
+      setError(msg);
       setSavingId(null);
+      savingRef.current = false;
+      toast(`Couldn't move "${p.name}" to ${label}: ${msg}`, 'error');
+      return;
     }
+    // Saved. A failed refresh afterwards must not roll back a change the server kept.
+    try { await afterSave?.(p, to); } catch { /* the page's own polling catches up */ }
+    setSavingId(null);
+    setPending(null);
+    savingRef.current = false;
+    busyRef.current = false;
+    toast(`"${p.name}" moved to ${label}.`, 'success');
   };
 
   const dragSource = (p: T) => {
-    const enabled = !savingId && canMove(p);
+    const enabled = !savingId && !pending && canMove(p);
     return {
       draggable: enabled,
       onDragStart: (e: DragEvent<HTMLElement>) => {
@@ -113,7 +149,7 @@ export function useProjectStatusMove<T extends { id: string; name: string }>({
 
   const dropTarget = (to: ProjectStatus) => {
     const src = dragging;
-    const valid = !!src && !savingId && statusOf(src) !== to && canMove(src, to);
+    const valid = !!src && !savingId && !pending && statusOf(src) !== to && canMove(src, to);
     return {
       valid,
       over: valid && overStatus === to,
@@ -139,11 +175,25 @@ export function useProjectStatusMove<T extends { id: string; name: string }>({
         onDrop: (e: DragEvent<HTMLElement>) => {
           e.preventDefault();
           endDrag();
-          if (valid && src) void changeStatus(src, to);
+          if (valid && src) changeStatus(src, to);
         },
       },
     };
   };
 
-  return { draggingId: dragging?.id ?? null, savingId, canMove, dragSource, dropTarget, changeStatus };
+  const dialog = pending ? (
+    <ProjectStatusChangeDialog
+      projectName={pending.p.name}
+      from={pending.from}
+      to={pending.to}
+      reason={reason}
+      onReasonChange={setReason}
+      saving={!!savingId}
+      error={error}
+      onCancel={cancel}
+      onConfirm={() => void confirm()}
+    />
+  ) : null;
+
+  return { draggingId: dragging?.id ?? null, savingId, canMove, dragSource, dropTarget, changeStatus, dialog };
 }

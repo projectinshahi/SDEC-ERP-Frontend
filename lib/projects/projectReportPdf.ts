@@ -6,12 +6,15 @@ import { PROJECT_STATUSES, projectStatusLabel, projectTabBucket, countProjectSta
 /**
  * Projects Overview Report — ONE A4 (landscape) PDF of every project the user may
  * see: header, status summary tiles, then a details table (name, description,
- * assigned members, status, category, start / due / last-updated dates).
+ * assigned members, status, status change reason, category, start / due /
+ * last-updated dates).
  *
- * Status = the same bucket the Projects page tabs use (projectTabBucket: archived
- * wins, otherwise the normalised stored status), so the summary counts always add up
- * to the total and match the page's tab counts. Assignees arrive admin-filtered from
- * the server (GET /projects/report).
+ * Status = the same bucket the Projects page tabs use (projectTabBucket: the
+ * normalised SAVED status), so the summary counts always add up to the total and
+ * match the page's tab counts. Archiving is a flag, not a status: an archived
+ * project shows its real status with an "(Archived)" note. Status Change Reason =
+ * the reason given with the project's LATEST status change ("Not provided" when
+ * none was). Assignees and reasons arrive scoped from the server (GET /projects/report).
  *
  * jsPDF + jspdf-autotable (the app's PDF convention); not html2canvas, which can't
  * parse this app's oklch() palette.
@@ -41,13 +44,14 @@ const C = {
 const BODY_PT = 8.5;
 const PAD = { top: 6, bottom: 6, left: 6, right: 6 };
 const NOT_SET = 'Not set';
+const NOT_PROVIDED = 'Not provided';
 const NO_ASSIGNEE = 'No developer assigned';
 
 // Status colours — same tones as the on-screen badges (PROJECT_STATUSES).
 const BLUE: RGB = [29, 78, 216], GREEN: RGB = [4, 120, 87], AMBER: RGB = [180, 83, 9], RED: RGB = [185, 28, 28];
 const STATUS_COLOR: Record<ProjectStatus, RGB> = {
-  active: BLUE, 'on-track': GREEN, delayed: RED, 'on-hold': [109, 40, 217], completed: GREEN,
-  archived: C.slate, planning: [67, 56, 202], 'at-risk': AMBER, cancelled: RED,
+  active: BLUE, delayed: RED, 'on-hold': [109, 40, 217], uat: [15, 118, 110], completed: GREEN,
+  planning: [67, 56, 202], 'at-risk': AMBER, cancelled: RED,
 };
 const tint = (c: RGB): RGB => c.map((v) => Math.round(v + (255 - v) * 0.92)) as RGB;
 
@@ -108,11 +112,12 @@ function rasterText(text: string, sizePt: number, bold: boolean, italic: boolean
 // Details table columns (landscape A4: 770pt usable). Description takes the rest.
 const COLS = [
   { key: 'no', title: '#', width: 22 },
-  { key: 'name', title: 'Project Name', width: 112 },
+  { key: 'name', title: 'Project Name', width: 100 },
   { key: 'description', title: 'Description', width: 0 },
-  { key: 'members', title: 'Assigned Members', width: 122 },
+  { key: 'members', title: 'Assigned Members', width: 104 },
   { key: 'status', title: 'Status', width: 62 },
-  { key: 'category', title: 'Category', width: 70 },
+  { key: 'reason', title: 'Status Change Reason', width: 110 },
+  { key: 'category', title: 'Category', width: 60 },
   { key: 'start', title: 'Start Date', width: 58 },
   { key: 'due', title: 'Due Date', width: 58 },
   { key: 'updated', title: 'Last Updated', width: 62 },
@@ -184,7 +189,8 @@ export async function buildProjectsReportPdf(rows: ProjectsReportRow[], generate
       r.name?.trim() || NOT_SET,
       r.description?.trim() || NOT_SET,
       members,
-      projectStatusLabel(projectTabBucket(r)),
+      projectStatusLabel(projectTabBucket(r)) + (r.is_archived ? ' (Archived)' : ''),
+      r.statusChangeReason?.trim() || NOT_PROVIDED,
       r.category?.trim() || NOT_SET,
       reportDateLabel(r.startDate),
       reportDateLabel(r.endDate),
@@ -213,7 +219,7 @@ export async function buildProjectsReportPdf(rows: ProjectsReportRow[], generate
       if (d.section !== 'body' || !rows.length) return;
       const r = rows[d.row.index], c = d.column.index;
       const raw = d.cell.raw as string;
-      const missing = raw === NOT_SET || (c === COL.members && !r.assignees.length);
+      const missing = raw === NOT_SET || (c === COL.reason && raw === NOT_PROVIDED) || (c === COL.members && !r.assignees.length);
       if (c === COL.no) { d.cell.styles.halign = 'center'; d.cell.styles.textColor = C.slate; }
       if (c === COL.name) d.cell.styles.fontStyle = 'bold';
       if (c === COL.status) {

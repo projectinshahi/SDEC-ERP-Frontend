@@ -1,7 +1,7 @@
 'use client';
 
 import type { SyntheticEvent } from 'react';
-import { ChevronDown, Loader2 } from 'lucide-react';
+import { Archive, ChevronDown, Loader2 } from 'lucide-react';
 import { classNames } from '@/lib/utils';
 import {
   PROJECT_STATUSES,
@@ -15,9 +15,30 @@ import {
  * <select> styled as the same badge — the keyboard, screen-reader and touch
  * alternative to dragging the project onto a status tab. Otherwise it is the plain
  * read-only badge. Safe inside clickable cards/rows: its clicks and keys never
- * reach the card's navigation.
+ * reach the card's navigation. An archived project (archive FLAG — not a status)
+ * keeps its real status and gets an "Archived" label under it (stacked, so the
+ * control is no wider than the status alone: cards' title space is unchanged).
  */
 export function ProjectStatusSelect({
+  archived = false,
+  ...props
+}: Parameters<typeof StatusControl>[0] & { archived?: boolean | null }) {
+  if (!archived) return <StatusControl {...props} />;
+  return (
+    <span className="inline-flex shrink-0 flex-col items-end gap-1">
+      <StatusControl {...props} />
+      <span
+        title="This project is archived (it keeps its status)"
+        className="inline-flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700"
+      >
+        <Archive size={10} aria-hidden="true" />
+        Archived
+      </span>
+    </span>
+  );
+}
+
+function StatusControl({
   value,
   projectName,
   className,

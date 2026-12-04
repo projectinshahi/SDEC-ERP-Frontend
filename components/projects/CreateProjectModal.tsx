@@ -12,6 +12,7 @@ import { Project } from './ProjectCard';
 import { fetchUsers } from '@/lib/api/users';
 import { fetchProjectCategories } from '@/lib/api/projects';
 import { PROJECT_STATUSES, ProjectStatus, normalizeProjectStatus } from '@/lib/projects/projectStatus';
+import { STATUS_REASON_MAX } from '@/components/projects/ProjectStatusChangeDialog';
 
 // Fallback list shown if the live category endpoint is unreachable (mirrors the
 // DB seed). The live list is the source of truth whenever it loads.
@@ -28,6 +29,8 @@ export interface ProjectFormData {
   category: string;
   /** Manual lifecycle status — managed from the Edit Project modal. */
   status?: ProjectStatus;
+  /** Optional reason, sent only when the Edit modal changes the status (stored with that transition). */
+  statusReason?: string;
 }
 
 interface CreateProjectModalProps {
@@ -201,6 +204,10 @@ export function CreateProjectModal({
     }
   }, [formData]);
 
+  // Edit mode: is the selected status different from the saved one?
+  const statusChanged = isEditMode && !!projectToEdit && !!formData.status
+    && formData.status !== normalizeProjectStatus(projectToEdit.status);
+
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
@@ -210,7 +217,9 @@ export function CreateProjectModal({
       return;
     }
 
-    onSubmit(formData);
+    // The reason belongs to a status change; with no change there is nothing to attach it to.
+    const { statusReason, ...rest } = formData;
+    onSubmit(statusChanged ? { ...rest, statusReason: statusReason?.trim() || undefined } : rest);
   };
 
   const handleClose = () => {
@@ -354,6 +363,30 @@ export function CreateProjectModal({
                 <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1.5 leading-snug">
                   {PROJECT_STATUSES.find((s) => s.value === formData.status)?.description}
                 </p>
+              )}
+              {/* Optional reason — shown only when the status is being changed. */}
+              {statusChanged && (
+                <div className="mt-3">
+                  <label
+                    htmlFor="project-status-reason"
+                    className="block text-xs sm:text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1.5"
+                  >
+                    Reason for status change <span className="font-normal text-gray-400">(optional)</span>
+                  </label>
+                  <textarea
+                    id="project-status-reason"
+                    rows={3}
+                    maxLength={STATUS_REASON_MAX}
+                    disabled={isSubmitting || isResolvingMembers}
+                    value={formData.statusReason ?? ''}
+                    onChange={(e) => setFormData({ ...formData, statusReason: e.target.value })}
+                    placeholder="e.g. Waiting for client approval."
+                    className="w-full px-3.5 py-2 border rounded-lg text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-all duration-200 leading-normal border-gray-300/80 dark:border-gray-700/60 focus:border-blue-500 dark:focus:border-blue-400"
+                  />
+                  <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1 text-right">
+                    {(formData.statusReason ?? '').length}/{STATUS_REASON_MAX}
+                  </p>
+                </div>
               )}
             </div>
           )}
