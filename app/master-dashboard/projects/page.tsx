@@ -4,8 +4,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import {
-  Briefcase, FolderOpen, Target, CheckCircle2, Archive, AlertTriangle, XCircle,
-  TrendingUp, AlertCircle, PauseCircle, ClipboardList,
+  Briefcase, FolderOpen, Target, CheckCircle2, AlertTriangle, XCircle,
+  FlaskConical, AlertCircle, PauseCircle, ClipboardList,
   Search, Calendar, MoreVertical, ExternalLink, Eye, ArrowUpRight, ChevronRight, Users,
 } from 'lucide-react';
 import { fetchMasterProjects, MasterProject, type MasterProjectsData } from '@/lib/api/masterModules';
@@ -19,7 +19,7 @@ import type { DashboardReport } from '@/lib/pdf/dashboardPdf';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { Card, CardBody } from '@/components/Card';
 import { classNames } from '@/lib/utils';
-import { projectTabBucket, projectStatusLabel, type ProjectStatus } from '@/lib/projects/projectStatus';
+import { PROJECT_STATUSES, projectTabBucket, projectStatusLabel, type ProjectStatus } from '@/lib/projects/projectStatus';
 import { useProjectStatusMove, type ProjectStatusMove } from '@/lib/hooks/useProjectStatusMove';
 import { usePermissions } from '@/lib/hooks/usePermissions';
 import { isSuperAdmin as isGlobalAdminRole } from '@/lib/permissions/permission.utils';
@@ -82,22 +82,21 @@ function daysUntil(endDate: string | null): number | null {
 
 /**
  * The status shown, counted and filtered on this page is the project's SAVED status
- * (archived wins) — the same rule as the Development Projects tabs, the Projects
- * Overview PDF and the backend card tally. Never derived from dates; schedule health
- * stays visible in the Countdown column.
+ * — the same rule as the Development Projects tabs, the Projects Overview PDF and the
+ * backend card tally. Never derived from dates; schedule health stays visible in the
+ * Countdown column. Archiving is a separate flag: an archived project keeps its
+ * status and shows an "Archived" label.
  */
-const statusBucket = (p: MasterProject) => projectTabBucket({ status: p.status, is_archived: p.isArchived });
+const statusBucket = (p: MasterProject) => projectTabBucket({ status: p.status });
 
 /** Which status card counts a project (the server's `stats` keys). */
-const STAT_KEY: Record<ProjectStatus, Exclude<keyof MasterProjectsData['stats'], 'total'>> = {
-  active: 'active', 'on-track': 'onTrack', delayed: 'delayed', 'on-hold': 'onHold', completed: 'completed',
-  archived: 'archived', planning: 'planning', 'at-risk': 'atRisk', cancelled: 'cancelled',
+const STAT_KEY: Record<ProjectStatus, Exclude<keyof MasterProjectsData['stats'], 'total' | 'archived'>> = {
+  active: 'active', delayed: 'delayed', 'on-hold': 'onHold', uat: 'uat', completed: 'completed',
+  planning: 'planning', 'at-risk': 'atRisk', cancelled: 'cancelled',
 };
 
-/** Status-filter predicate. Archived rows are hidden unless explicitly filtered. */
+/** Status-filter predicate (archived projects are listed under their real status). */
 function matchesStatusFilter(p: MasterProject, filter: string): boolean {
-  if (filter === 'archived') return p.isArchived;
-  if (p.isArchived) return false;
   return filter === 'all' || statusBucket(p) === filter;
 }
 
@@ -113,13 +112,13 @@ export default function MasterProjectsPage() {
   const [categoryFilter, setCategoryFilter] = useState('all');
 
   // Status changes from this dashboard: drag a project onto a status card, or use
-  // its status dropdown (same request + guards as the Projects page). This list
-  // carries no project membership, so only global admins — who bypass project
-  // roles on the server — are offered it; project.edit is required, and moves into
-  // or out of Archived also need project.delete. The server stays the authority.
+  // its status dropdown (same request, guards and confirmation dialog as the
+  // Projects page). This list carries no project membership, so only global admins
+  // — who bypass project roles on the server — are offered it; project.edit is
+  // required. The server stays the authority.
   const globalAdmin = isSuperAdmin || String(user?.role ?? '').split(',').some((r) => isGlobalAdminRole(r));
   // Optimistic statuses until the server's counts come back (data lives in useMasterResource).
-  const [overrides, setOverrides] = useState<Record<string, { status: string; isArchived: boolean }>>({});
+  const [overrides, setOverrides] = useState<Record<string, { status: string }>>({});
   const dropOverride = (id: string) => setOverrides((o) => {
     const next = { ...o };
     delete next[id];
@@ -127,12 +126,8 @@ export default function MasterProjectsPage() {
   });
   const statusMove = useProjectStatusMove<MasterProject>({
     statusOf: statusBucket,
-    canMove: (p, to) =>
-      globalAdmin && hasPermission('project.edit') &&
-      (hasPermission('project.delete') || (statusBucket(p) !== 'archived' && to !== 'archived')),
-    apply: (p, to) => (to
-      ? setOverrides((o) => ({ ...o, [p.id]: { status: to, isArchived: to === 'archived' } }))
-      : dropOverride(p.id)),
+    canMove: () => globalAdmin && hasPermission('project.edit'),
+    apply: (p, to) => (to ? setOverrides((o) => ({ ...o, [p.id]: { status: to } })) : dropOverride(p.id)),
     // The cards are counted server-side: refetch them, then drop the optimistic override.
     afterSave: async (p) => { await refresh(); dropOverride(p.id); },
   });
@@ -206,19 +201,18 @@ export default function MasterProjectsPage() {
     generatedBy: user?.name || user?.email || 'Founder / Admin',
     filters: [
       { label: 'Search', value: searchQuery.trim() || 'None' },
-      { label: 'Status', value: statusFilter === 'all' ? 'All Statuses' : statusFilter },
+      { label: 'Status', value: statusFilter === 'all' ? 'All Statuses' : projectStatusLabel(statusFilter) },
       { label: 'Category', value: categoryFilter === 'all' ? 'All Categories' : categoryFilter },
     ],
     kpis: [
       { label: 'Total', value: stats.total },
       { label: 'Active', value: stats.active },
-      { label: 'On Track', value: stats.onTrack },
       { label: 'At Risk', value: stats.atRisk },
       { label: 'Delayed', value: stats.delayed },
       { label: 'On Hold', value: stats.onHold },
+      { label: 'UAT', value: stats.uat },
       { label: 'Planning', value: stats.planning },
       { label: 'Completed', value: stats.completed },
-      { label: 'Archived', value: stats.archived },
       { label: 'Cancelled', value: stats.cancelled },
     ],
     tables: [
@@ -233,7 +227,7 @@ export default function MasterProjectsPage() {
       {
         title: 'Recent Project Activity',
         columns: ['Actor', 'Activity', 'When'],
-        rows: activities.map((a) => [a.actor, a.description, new Date(a.created_at).toLocaleString()]),
+        rows: activities.map((a) => [a.actor, a.reason ? `${a.description} (Reason: ${a.reason})` : a.description, new Date(a.created_at).toLocaleString()]),
       },
     ],
   });
@@ -255,7 +249,10 @@ export default function MasterProjectsPage() {
         }
       />
 
-      {/* PROJECT STATUS — 10 live KPI cards (5 per row on desktop, 3 on tablet,
+      {/* Status-change confirmation (optional reason) — opened by a drop on a card or a row's status dropdown. */}
+      {statusMove.dialog}
+
+      {/* PROJECT STATUS — 9 live KPI cards (5 per row on desktop, 3 on tablet,
           2 on mobile). Counts come from the backend tally of each project's SAVED
           status — the same rule as the per-row badges, the Development Projects
           tabs and the Projects Overview PDF, so they always agree. Each card is
@@ -264,13 +261,12 @@ export default function MasterProjectsPage() {
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
         <StatCard label="Total" value={stats.total} icon={FolderOpen} tone="blue" active={statusFilter === 'all'} onClick={() => selectStatus('all')} />
         {dropCard('active', <StatCard label="Active" value={stats.active} icon={Target} tone="blue" active={statusFilter === 'active'} onClick={() => selectStatus('active')} />)}
-        {dropCard('on-track', <StatCard label="On Track" value={stats.onTrack} icon={TrendingUp} tone="emerald" active={statusFilter === 'on-track'} onClick={() => selectStatus('on-track')} />)}
         {dropCard('at-risk', <StatCard label="At Risk" value={stats.atRisk} icon={AlertCircle} tone="amber" alert={stats.atRisk > 0} active={statusFilter === 'at-risk'} onClick={() => selectStatus('at-risk')} />)}
         {dropCard('delayed', <StatCard label="Delayed" value={stats.delayed} icon={AlertTriangle} tone="rose" alert={stats.delayed > 0} active={statusFilter === 'delayed'} onClick={() => selectStatus('delayed')} />)}
         {dropCard('on-hold', <StatCard label="On Hold" value={stats.onHold} icon={PauseCircle} tone="violet" active={statusFilter === 'on-hold'} onClick={() => selectStatus('on-hold')} />)}
+        {dropCard('uat', <StatCard label="UAT" value={stats.uat} icon={FlaskConical} tone="teal" active={statusFilter === 'uat'} onClick={() => selectStatus('uat')} />)}
         {dropCard('planning', <StatCard label="Planning" value={stats.planning} icon={ClipboardList} tone="indigo" active={statusFilter === 'planning'} onClick={() => selectStatus('planning')} />)}
         {dropCard('completed', <StatCard label="Completed" value={stats.completed} icon={CheckCircle2} tone="emerald" active={statusFilter === 'completed'} onClick={() => selectStatus('completed')} />)}
-        {dropCard('archived', <StatCard label="Archived" value={stats.archived} icon={Archive} tone="slate" active={statusFilter === 'archived'} onClick={() => selectStatus('archived')} />)}
         {dropCard('cancelled', <StatCard label="Cancelled" value={stats.cancelled} icon={XCircle} tone="rose" active={statusFilter === 'cancelled'} onClick={() => selectStatus('cancelled')} />)}
       </div>
       <p aria-live="polite" className="sr-only">
@@ -296,15 +292,9 @@ export default function MasterProjectsPage() {
             className="py-2 px-3 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-sm text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           >
             <option value="all">All Statuses</option>
-            <option value="active">Active</option>
-            <option value="on-track">On Track</option>
-            <option value="at-risk">At Risk</option>
-            <option value="delayed">Delayed</option>
-            <option value="on-hold">On Hold</option>
-            <option value="planning">Planning</option>
-            <option value="completed">Completed</option>
-            <option value="archived">Archived</option>
-            <option value="cancelled">Cancelled</option>
+            {PROJECT_STATUSES.map((s) => (
+              <option key={s.value} value={s.value}>{s.label}</option>
+            ))}
           </select>
           <select
             value={categoryFilter}
@@ -429,6 +419,7 @@ function ProjectMobileCard({ p, index, statusMove }: { p: MasterProject; index: 
   const statusControl = (
     <ProjectStatusSelect
       value={status}
+      archived={p.isArchived}
       projectName={p.name}
       className="px-2.5 py-1 text-[11px] font-bold"
       editable={statusMove.canMove(p)}
@@ -524,6 +515,7 @@ function ProjectTableRow({ p, index, statusMove }: { p: MasterProject; index: nu
   const statusControl = (
     <ProjectStatusSelect
       value={status}
+      archived={p.isArchived}
       projectName={p.name}
       className="px-2.5 py-1 text-[11px] font-bold"
       editable={statusMove.canMove(p)}

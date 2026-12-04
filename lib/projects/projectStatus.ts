@@ -9,11 +9,10 @@
 
 export type ProjectStatus =
   | 'active'
-  | 'on-track'
   | 'delayed'
   | 'on-hold'
+  | 'uat'
   | 'completed'
-  | 'archived'
   | 'planning'
   | 'at-risk'
   | 'cancelled';
@@ -37,16 +36,20 @@ const TONE = {
   violet: 'bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-500/10 dark:text-violet-400 dark:border-violet-500/20',
   indigo: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-400 dark:border-indigo-500/20',
   slate: 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
+  teal: 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-500/10 dark:text-teal-400 dark:border-teal-500/20',
 } as const;
 
-/** Ordered list — drives the Edit modal dropdown (order matches the spec). */
+/**
+ * Ordered list — drives the status tabs, dropdowns, the Edit modal and the PDF
+ * tiles. "On Track" and "Archived" were retired in Dec 2026; archiving is now a
+ * separate flag (is_archived) shown as an "Archived" label, never a status.
+ */
 export const PROJECT_STATUSES: ProjectStatusMeta[] = [
-  { value: 'active', label: 'Active', description: 'Currently being worked on; not completed, archived or cancelled.', badgeClass: TONE.blue },
-  { value: 'on-track', label: 'On Track', description: 'Active and progressing as planned without major issues.', badgeClass: TONE.emerald },
+  { value: 'active', label: 'Active', description: 'Currently being worked on; not completed or cancelled.', badgeClass: TONE.blue },
   { value: 'delayed', label: 'Delayed', description: 'Behind schedule or expected to miss milestones.', badgeClass: TONE.rose },
   { value: 'on-hold', label: 'On Hold', description: 'Temporarily paused (client, budget, resource or dependency blockers).', badgeClass: TONE.violet },
+  { value: 'uat', label: 'UAT', description: 'Delivered for user acceptance testing; awaiting client sign-off.', badgeClass: TONE.teal },
   { value: 'completed', label: 'Completed', description: 'All agreed scope delivered and approved.', badgeClass: TONE.emerald },
-  { value: 'archived', label: 'Archived', description: 'Closed and moved to storage; no further work expected.', badgeClass: TONE.slate },
   { value: 'planning', label: 'Planning', description: 'Approved but execution has not started.', badgeClass: TONE.indigo },
   { value: 'at-risk', label: 'At Risk', description: 'Running but showing warning signs (delays, overruns, resources).', badgeClass: TONE.amber },
   { value: 'cancelled', label: 'Cancelled', description: 'Terminated before completion.', badgeClass: TONE.rose },
@@ -58,13 +61,14 @@ const BY_VALUE: Record<ProjectStatus, ProjectStatusMeta> = PROJECT_STATUSES.redu
 );
 
 // Maps every stored spelling / legacy synonym onto a canonical status token.
+// Retired values (on-track, archived) are deliberately absent: rows not yet
+// mapped fall back to Active below, and the server refuses to save them.
 const SYNONYMS: Record<string, ProjectStatus> = {
   active: 'active', 'in-progress': 'active', ongoing: 'active', inprogress: 'active',
-  'on-track': 'on-track', ontrack: 'on-track',
   delayed: 'delayed', overdue: 'delayed',
   'on-hold': 'on-hold', onhold: 'on-hold', hold: 'on-hold', paused: 'on-hold',
+  uat: 'uat', 'user-acceptance-testing': 'uat', 'in-uat': 'uat',
   completed: 'completed', complete: 'completed', done: 'completed', closed: 'completed',
-  archived: 'archived', archive: 'archived',
   planning: 'planning', planned: 'planning', new: 'planning', draft: 'planning', backlog: 'planning', todo: 'planning', 'not-started': 'planning',
   'at-risk': 'at-risk', atrisk: 'at-risk', risk: 'at-risk',
   cancelled: 'cancelled', canceled: 'cancelled',
@@ -102,15 +106,12 @@ export function projectCategoryBadgeClass(category?: string | null): string {
 export type ProjectTab = 'all' | ProjectStatus;
 
 /**
- * The status tab a project belongs to: its own normalized status, except
- * is_archived always wins (an archived project shows under Archived regardless
- * of its stored status). Every project maps to exactly one status tab; the All
- * tab is handled by the caller.
+ * The status tab a project belongs to: its own normalized SAVED status. The
+ * archive flag never changes it — an archived project stays under its real status
+ * (with an "Archived" label). Every project maps to exactly one status tab; the
+ * All tab is handled by the caller.
  */
-export function projectTabBucket(
-  p: { status?: string | null; is_archived?: boolean | null },
-): ProjectStatus {
-  if (p.is_archived) return 'archived';
+export function projectTabBucket(p: { status?: string | null }): ProjectStatus {
   return normalizeProjectStatus(p.status);
 }
 
@@ -118,13 +119,13 @@ export function projectTabBucket(
  * Projects per status tab, from each project's SAVED status (projectTabBucket) —
  * never from dates. The ONE counting rule behind the Development Projects tabs, the
  * Master Dashboard status filter and the Projects Overview PDF. `all` = every
- * project; the nine status buckets are mutually exclusive and sum to it. (The
+ * project; the eight status buckets are mutually exclusive and sum to it. (The
  * Master Dashboard cards are tallied server-side by countProjectStatuses in the
  * backend's project.controller.ts, which mirrors this rule; its selfcheck compares
  * the two.)
  */
 export function countProjectStatuses(
-  projects: ReadonlyArray<{ status?: string | null; is_archived?: boolean | null }>,
+  projects: ReadonlyArray<{ status?: string | null }>,
 ): Record<ProjectTab, number> {
   const counts = { all: projects.length } as Record<ProjectTab, number>;
   for (const s of PROJECT_STATUSES) counts[s.value] = 0;

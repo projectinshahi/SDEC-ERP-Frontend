@@ -57,24 +57,21 @@ export default function ProjectsPage() {
   const { hasPermission, isSuperAdmin } = usePermissions();
 
   // Drag a project onto a status tab (or use its status dropdown) to change its
-  // SAVED status. Who may do it mirrors the server (PATCH /projects/:id/status, same
-  // guards as Edit): project.edit + project role admin/editor, global admins bypass.
-  // Moves into or out of Archived also need project.delete, like the Archive /
-  // Restore buttons on this page. The server stays the authority (403 → rollback).
+  // SAVED status; a confirmation dialog (optional reason) opens first. Who may do it
+  // mirrors the server (PATCH /projects/:id/status, same guards as Edit):
+  // project.edit + project role admin/editor, global admins bypass. Archiving is a
+  // separate flag (Archive / Restore buttons), never a status. The server stays the
+  // authority (403 → rollback).
   const canEditProjects = hasPermission('project.edit');
-  const canArchiveProjects = hasPermission('project.delete');
   const globalAdmin = isSuperAdmin || String(user?.role ?? '').split(',').some((r) => isGlobalAdminRole(r));
   const statusMove = useProjectStatusMove<Project>({
     statusOf: projectTabBucket,
-    canMove: (p, to) =>
+    canMove: (p) =>
       canEditProjects &&
-      (globalAdmin || !!p.memberDetails?.some((m) => String(m.userId) === String(user?.id) && (m.role === 'admin' || m.role === 'editor'))) &&
-      (canArchiveProjects || (projectTabBucket(p) !== 'archived' && to !== 'archived')),
-    // Optimistic: tabs, counts and badges move at once; `null` puts the original back.
+      (globalAdmin || !!p.memberDetails?.some((m) => String(m.userId) === String(user?.id) && (m.role === 'admin' || m.role === 'editor'))),
+    // Optimistic once confirmed: tabs, counts and badges move at once; `null` puts the original back.
     apply: (p, to) =>
-      setProjects((ps) => ps.map((x) => (x.id !== p.id ? x
-        : to ? { ...x, status: to, is_archived: to === 'archived' }
-        : { ...x, status: p.status, is_archived: p.is_archived }))),
+      setProjects((ps) => ps.map((x) => (x.id !== p.id ? x : { ...x, status: to ?? p.status }))),
   });
   const draggedProject = projects.find((p) => p.id === statusMove.draggingId);
 
@@ -289,8 +286,12 @@ export default function ProjectsPage() {
         </div>
       </section>
 
-      {/* Status tabs — All (default) + one per status, with live counts. */}
-      <div className="flex border-b border-gray-200 dark:border-gray-700/60 mb-6 bg-slate-50/20 dark:bg-gray-900/10 p-0.5 rounded-lg overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {/* Status tabs — All (default) + one per status, with live counts. Sticky: they
+          stay pinned under the navbar while a long list scrolls (the shell's <main>
+          is the scroll container), so they are always reachable as drop targets.
+          The opaque full-bleed backdrop keeps scrolled cards from showing through. */}
+      <div className="sticky top-0 z-10 -mx-4 md:-mx-6 px-4 md:px-6 pt-2 mb-6 bg-gray-50/95 dark:bg-gray-950/95 backdrop-blur-md" data-testid="project-status-tabs">
+      <div className="flex border-b border-gray-200 dark:border-gray-700/60 p-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {([{ key: 'all', label: 'All' }, ...PROJECT_STATUSES.map((s) => ({ key: s.value, label: s.label }))] as { key: ProjectTab; label: string }[]).map((tab) => {
           const selected = activeTab === tab.key;
           const count = tabCounts[tab.key] || 0;
@@ -323,6 +324,7 @@ export default function ProjectsPage() {
             </button>
           );
         })}
+      </div>
       </div>
       <p aria-live="polite" className="sr-only">
         {draggedProject ? `Moving ${draggedProject.name}. Drop it on a status tab to change its status.` : ''}
@@ -455,6 +457,9 @@ export default function ProjectsPage() {
         projectToEdit={projectToEdit}
       />
 
+      {/* Status-change confirmation (optional reason) — opened by a drop or a status dropdown. */}
+      {statusMove.dialog}
+
       {/* Archive Project Confirmation Dialog Modal */}
       <Modal
         isOpen={!!projectToArchive}
@@ -468,7 +473,7 @@ export default function ProjectsPage() {
             Are you sure you want to archive this project?
           </p>
           <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-            You can restore this project later from archived projects.
+            It keeps its current status and shows an Archived label. You can restore it at any time.
           </p>
           <div className="flex gap-3 pt-5 border-t border-gray-100 dark:border-gray-700/50 mt-6">
             <Button

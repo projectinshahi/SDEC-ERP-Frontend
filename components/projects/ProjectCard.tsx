@@ -91,6 +91,7 @@ export function ProjectCard({ project, onEdit, onArchive, onRestore, onDelete, s
   const statusBadge = (
     <ProjectStatusSelect
       value={status}
+      archived={project.is_archived}
       projectName={project.name}
       className="font-semibold tracking-wide text-[10px] px-2 py-0.5"
       editable={!!statusMove?.canMove(project)}

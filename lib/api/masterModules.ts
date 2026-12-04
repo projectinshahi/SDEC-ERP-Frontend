@@ -23,6 +23,8 @@ export interface ModuleActivity {
   description: string;
   created_at: string;
   project?: string | null;
+  /** Optional reason recorded with a project status change (null when none was given). */
+  reason?: string | null;
 }
 
 export interface OwnerRef {
@@ -60,14 +62,15 @@ export interface MasterProjectsData {
   stats: {
     total: number;
     active: number;
-    onTrack: number;
-    atRisk: number;
     delayed: number;
     onHold: number;
-    planning: number;
+    uat: number;
     completed: number;
-    archived: number;
+    planning: number;
+    atRisk: number;
     cancelled: number;
+    /** How many projects carry the archive flag (not a status; they count under their status too). */
+    archived: number;
   };
   charts: {
     statusDistribution: DistributionPoint[];
