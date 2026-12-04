@@ -12,6 +12,8 @@ export interface UserDbResponse {
   status: string;
   /** Real account creation timestamp (ISO) — null on legacy rows without one. */
   createdAt?: string | null;
+  /** Project designation (Developer, …); returned by the `/users` directory only. */
+  project_designation?: string | null;
 }
 
 /**
@@ -74,6 +76,7 @@ export async function createUserApi(data: any): Promise<any> {
     password: data.password,   // required — stored as SHA-256 hash on the backend
     roles: data.roles,
     status: data.status,
+    project_designation: data.projectDesignation, // '' / undefined → none
   });
   return response.data;
 }
@@ -88,6 +91,7 @@ export async function updateUserApi(id: string, data: any): Promise<any> {
     password: data.password,   // optional — only sent if the admin is resetting the password
     roles: data.roles,
     status: data.status,
+    project_designation: data.projectDesignation, // undefined → unchanged; '' → cleared
   });
   return response.data;
 }

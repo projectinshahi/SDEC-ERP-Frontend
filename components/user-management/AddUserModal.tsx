@@ -7,7 +7,7 @@ import { InputField } from '@/components/ui/InputField';
 // SelectField removed to support multi-role selection
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
 import { User as UserIcon, Mail, Lock, ShieldCheck, Loader2, Eye, EyeOff, Info } from 'lucide-react';
-import type { User as UserType, UserFormData } from '@/lib/types/user-management';
+import { PROJECT_DESIGNATIONS, type User as UserType, type UserFormData } from '@/lib/types/user-management';
 
 interface AddUserModalProps {
   isOpen: boolean;
@@ -50,6 +50,7 @@ export function AddUserModal({
     password: '',
     roles: [],
     status: 'active',
+    projectDesignation: '',
   });
 
   const [showPassword, setShowPassword] = useState(false);
@@ -65,6 +66,7 @@ export function AddUserModal({
         password: '',
         roles: editUser?.roles || [],
         status: editUser?.status || 'active',
+        projectDesignation: editUser?.projectDesignation || '',
       });
 
       setErrors({});
@@ -423,6 +425,22 @@ export function AddUserModal({
               <span>✓</span> {formData.roles.length} role{formData.roles.length > 1 ? 's' : ''} selected
             </p>
           )}
+        </div>
+
+        {/* Project designation: how the user appears on project assignments and reports */}
+        <div className="space-y-2">
+          <label htmlFor="projectDesignation" className="block text-sm font-semibold text-gray-700">Project Designation</label>
+          <select
+            id="projectDesignation"
+            value={formData.projectDesignation || ''}
+            onChange={(e) => setFormData((f) => ({ ...f, projectDesignation: e.target.value }))}
+            disabled={isSubmitting}
+            className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+          >
+            <option value="">Not set (name only)</option>
+            {PROJECT_DESIGNATIONS.map((d) => <option key={d} value={d}>{d}</option>)}
+          </select>
+          <p className="text-xs text-gray-500">Shown next to the user&apos;s name on project assignments and the Projects report. It does not change permissions: those come from the roles above.</p>
         </div>
 
         {/* Status Toggle Switch */}

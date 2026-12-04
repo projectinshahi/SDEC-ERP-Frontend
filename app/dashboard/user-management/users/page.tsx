@@ -59,6 +59,7 @@ export default function UsersPage() {
         createdAt: u.createdAt 
           ? new Date(u.createdAt).toISOString().split('T')[0]
           : new Date().toISOString().split('T')[0],
+        projectDesignation: u.project_designation ?? null,
       }));
       setUsers(formatted);
     } catch (err: any) {
