@@ -8,7 +8,7 @@ import {
   TrendingUp, AlertCircle, PauseCircle, ClipboardList,
   Search, Calendar, MoreVertical, ExternalLink, Eye, ArrowUpRight, ChevronRight, Users,
 } from 'lucide-react';
-import { fetchMasterProjects, MasterProject } from '@/lib/api/masterModules';
+import { fetchMasterProjects, MasterProject, type MasterProjectsData } from '@/lib/api/masterModules';
 import {
   useMasterResource, ModuleStateScreen, ModuleHeader, StatCard, ChartCard,
   CategoryBars, ActivityFeed, EmptyState,
@@ -19,7 +19,11 @@ import type { DashboardReport } from '@/lib/pdf/dashboardPdf';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { Card, CardBody } from '@/components/Card';
 import { classNames } from '@/lib/utils';
-import { projectTabBucket, projectStatusLabel, projectStatusBadgeClass } from '@/lib/projects/projectStatus';
+import { projectTabBucket, projectStatusLabel, type ProjectStatus } from '@/lib/projects/projectStatus';
+import { useProjectStatusMove, type ProjectStatusMove } from '@/lib/hooks/useProjectStatusMove';
+import { usePermissions } from '@/lib/hooks/usePermissions';
+import { isSuperAdmin as isGlobalAdminRole } from '@/lib/permissions/permission.utils';
+import { ProjectStatusSelect } from '@/components/projects/ProjectStatusSelect';
 
 // ── Badge tone palette (shared by Status + Category badges) ─────────────────
 const TONES: Record<string, string> = {
@@ -84,6 +88,12 @@ function daysUntil(endDate: string | null): number | null {
  */
 const statusBucket = (p: MasterProject) => projectTabBucket({ status: p.status, is_archived: p.isArchived });
 
+/** Which status card counts a project (the server's `stats` keys). */
+const STAT_KEY: Record<ProjectStatus, Exclude<keyof MasterProjectsData['stats'], 'total'>> = {
+  active: 'active', 'on-track': 'onTrack', delayed: 'delayed', 'on-hold': 'onHold', completed: 'completed',
+  archived: 'archived', planning: 'planning', 'at-risk': 'atRisk', cancelled: 'cancelled',
+};
+
 /** Status-filter predicate. Archived rows are hidden unless explicitly filtered. */
 function matchesStatusFilter(p: MasterProject, filter: string): boolean {
   if (filter === 'archived') return p.isArchived;
@@ -95,14 +105,43 @@ export default function MasterProjectsPage() {
   // Poll every 60s so KPIs and project progress update live without a manual
   // refresh (silent background refresh — keeps current data on screen).
   // Live sync stays always-on via the 60s background poll (no manual controls).
-  const { data, status, errorMsg, reload } = useMasterResource(fetchMasterProjects, { pollMs: 60000 });
+  const { data, status, errorMsg, reload, refresh } = useMasterResource(fetchMasterProjects, { pollMs: 60000 });
   const { user } = useAuth();
+  const { hasPermission, isSuperAdmin } = usePermissions();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
 
+  // Status changes from this dashboard: drag a project onto a status card, or use
+  // its status dropdown (same request + guards as the Projects page). This list
+  // carries no project membership, so only global admins — who bypass project
+  // roles on the server — are offered it; project.edit is required, and moves into
+  // or out of Archived also need project.delete. The server stays the authority.
+  const globalAdmin = isSuperAdmin || String(user?.role ?? '').split(',').some((r) => isGlobalAdminRole(r));
+  // Optimistic statuses until the server's counts come back (data lives in useMasterResource).
+  const [overrides, setOverrides] = useState<Record<string, { status: string; isArchived: boolean }>>({});
+  const dropOverride = (id: string) => setOverrides((o) => {
+    const next = { ...o };
+    delete next[id];
+    return next;
+  });
+  const statusMove = useProjectStatusMove<MasterProject>({
+    statusOf: statusBucket,
+    canMove: (p, to) =>
+      globalAdmin && hasPermission('project.edit') &&
+      (hasPermission('project.delete') || (statusBucket(p) !== 'archived' && to !== 'archived')),
+    apply: (p, to) => (to
+      ? setOverrides((o) => ({ ...o, [p.id]: { status: to, isArchived: to === 'archived' } }))
+      : dropOverride(p.id)),
+    // The cards are counted server-side: refetch them, then drop the optimistic override.
+    afterSave: async (p) => { await refresh(); dropOverride(p.id); },
+  });
+  const projects = useMemo(
+    () => (data?.projects ?? []).map((p) => (overrides[p.id] ? { ...p, ...overrides[p.id] } : p)),
+    [data, overrides],
+  );
+
   const filtered = useMemo(() => {
-    const projects = data?.projects ?? [];
     const q = searchQuery.trim().toLowerCase();
     return projects.filter((p) => {
       const matchesSearch =
@@ -113,14 +152,38 @@ export default function MasterProjectsPage() {
       const matchesCategory = categoryFilter === 'all' || (p.category || '') === categoryFilter;
       return matchesSearch && matchesStatusFilter(p, statusFilter) && matchesCategory;
     });
-  }, [data, searchQuery, statusFilter, categoryFilter]);
+  }, [projects, searchQuery, statusFilter, categoryFilter]);
 
   if (status !== 'ready' || !data) {
     return <ModuleStateScreen status={status} errorMsg={errorMsg} onRetry={reload} />;
   }
 
-  const { stats, charts, activities } = data;
+  const { charts, activities } = data;
+  // Card counts with any in-flight optimistic move applied (exact server counts follow on refresh).
+  const stats = { ...data.stats };
+  for (const p of data.projects) {
+    const o = overrides[p.id];
+    if (o) { stats[STAT_KEY[statusBucket(p)]]--; stats[STAT_KEY[statusBucket({ ...p, ...o })]]++; }
+  }
   const listCapped = data.projects.length < stats.total;
+
+  // A status card that also accepts a dragged project (outlined while dragging, filled when hovered).
+  const dropCard = (to: ProjectStatus, card: ReactNode) => {
+    const drop = statusMove.dropTarget(to);
+    return (
+      <div
+        {...drop.props}
+        className={classNames(
+          'rounded-2xl transition-shadow',
+          drop.over
+            ? 'ring-2 ring-indigo-500 ring-offset-2 dark:ring-offset-slate-950'
+            : drop.valid && 'outline-dashed outline-2 outline-offset-2 outline-indigo-300 dark:outline-indigo-500/60',
+        )}
+      >
+        {card}
+      </div>
+    );
+  };
 
   // Category options drawn from the projects in view (live, honest — only
   // categories you can actually filter the list to).
@@ -200,16 +263,19 @@ export default function MasterProjectsPage() {
           to that status; the active card is highlighted. */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
         <StatCard label="Total" value={stats.total} icon={FolderOpen} tone="blue" active={statusFilter === 'all'} onClick={() => selectStatus('all')} />
-        <StatCard label="Active" value={stats.active} icon={Target} tone="blue" active={statusFilter === 'active'} onClick={() => selectStatus('active')} />
-        <StatCard label="On Track" value={stats.onTrack} icon={TrendingUp} tone="emerald" active={statusFilter === 'on-track'} onClick={() => selectStatus('on-track')} />
-        <StatCard label="At Risk" value={stats.atRisk} icon={AlertCircle} tone="amber" alert={stats.atRisk > 0} active={statusFilter === 'at-risk'} onClick={() => selectStatus('at-risk')} />
-        <StatCard label="Delayed" value={stats.delayed} icon={AlertTriangle} tone="rose" alert={stats.delayed > 0} active={statusFilter === 'delayed'} onClick={() => selectStatus('delayed')} />
-        <StatCard label="On Hold" value={stats.onHold} icon={PauseCircle} tone="violet" active={statusFilter === 'on-hold'} onClick={() => selectStatus('on-hold')} />
-        <StatCard label="Planning" value={stats.planning} icon={ClipboardList} tone="indigo" active={statusFilter === 'planning'} onClick={() => selectStatus('planning')} />
-        <StatCard label="Completed" value={stats.completed} icon={CheckCircle2} tone="emerald" active={statusFilter === 'completed'} onClick={() => selectStatus('completed')} />
-        <StatCard label="Archived" value={stats.archived} icon={Archive} tone="slate" active={statusFilter === 'archived'} onClick={() => selectStatus('archived')} />
-        <StatCard label="Cancelled" value={stats.cancelled} icon={XCircle} tone="rose" active={statusFilter === 'cancelled'} onClick={() => selectStatus('cancelled')} />
+        {dropCard('active', <StatCard label="Active" value={stats.active} icon={Target} tone="blue" active={statusFilter === 'active'} onClick={() => selectStatus('active')} />)}
+        {dropCard('on-track', <StatCard label="On Track" value={stats.onTrack} icon={TrendingUp} tone="emerald" active={statusFilter === 'on-track'} onClick={() => selectStatus('on-track')} />)}
+        {dropCard('at-risk', <StatCard label="At Risk" value={stats.atRisk} icon={AlertCircle} tone="amber" alert={stats.atRisk > 0} active={statusFilter === 'at-risk'} onClick={() => selectStatus('at-risk')} />)}
+        {dropCard('delayed', <StatCard label="Delayed" value={stats.delayed} icon={AlertTriangle} tone="rose" alert={stats.delayed > 0} active={statusFilter === 'delayed'} onClick={() => selectStatus('delayed')} />)}
+        {dropCard('on-hold', <StatCard label="On Hold" value={stats.onHold} icon={PauseCircle} tone="violet" active={statusFilter === 'on-hold'} onClick={() => selectStatus('on-hold')} />)}
+        {dropCard('planning', <StatCard label="Planning" value={stats.planning} icon={ClipboardList} tone="indigo" active={statusFilter === 'planning'} onClick={() => selectStatus('planning')} />)}
+        {dropCard('completed', <StatCard label="Completed" value={stats.completed} icon={CheckCircle2} tone="emerald" active={statusFilter === 'completed'} onClick={() => selectStatus('completed')} />)}
+        {dropCard('archived', <StatCard label="Archived" value={stats.archived} icon={Archive} tone="slate" active={statusFilter === 'archived'} onClick={() => selectStatus('archived')} />)}
+        {dropCard('cancelled', <StatCard label="Cancelled" value={stats.cancelled} icon={XCircle} tone="rose" active={statusFilter === 'cancelled'} onClick={() => selectStatus('cancelled')} />)}
       </div>
+      <p aria-live="polite" className="sr-only">
+        {statusMove.draggingId ? 'Moving a project. Drop it on a status card to change its status.' : ''}
+      </p>
 
       {/* TOOLBAR — search + status filter + shown/archived count */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 p-3 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
@@ -284,10 +350,10 @@ export default function MasterProjectsPage() {
       ) : (
         <>
           <div className="hidden lg:block">
-            <ProjectsTable projects={filtered} />
+            <ProjectsTable projects={filtered} statusMove={statusMove} />
           </div>
           <div className="lg:hidden space-y-3">
-            {filtered.map((p, i) => <ProjectMobileCard key={p.id} p={p} index={i} />)}
+            {filtered.map((p, i) => <ProjectMobileCard key={p.id} p={p} index={i} statusMove={statusMove} />)}
           </div>
         </>
       )}
@@ -317,7 +383,7 @@ export default function MasterProjectsPage() {
 
 /* ═══════════════════════════════ Table ═════════════════════════════════════ */
 
-function ProjectsTable({ projects }: { projects: MasterProject[] }) {
+function ProjectsTable({ projects, statusMove }: { projects: MasterProject[]; statusMove: ProjectStatusMove<MasterProject> }) {
   return (
     <Card className="border-slate-200 dark:border-slate-800 shadow-sm rounded-2xl overflow-hidden">
       {/* Single scroll container → horizontal scroll on narrow screens AND a
@@ -342,7 +408,7 @@ function ProjectsTable({ projects }: { projects: MasterProject[] }) {
             </tr>
           </thead>
           <tbody>
-            {projects.map((p, i) => <ProjectTableRow key={p.id} p={p} index={i} />)}
+            {projects.map((p, i) => <ProjectTableRow key={p.id} p={p} index={i} statusMove={statusMove} />)}
           </tbody>
         </table>
       </div>
@@ -352,20 +418,40 @@ function ProjectsTable({ projects }: { projects: MasterProject[] }) {
 
 /* ═══════════════════════ Mobile / tablet card (<1024px) ════════════════════ */
 
-function ProjectMobileCard({ p, index }: { p: MasterProject; index: number }) {
+function ProjectMobileCard({ p, index, statusMove }: { p: MasterProject; index: number; statusMove: ProjectStatusMove<MasterProject> }) {
   const router = useRouter();
   // `from=master` lets the (shared) project details page render Master-Dashboard
   // breadcrumbs/back-navigation instead of the Development hierarchy.
   const open = () => router.push(`/dashboard/projects/${p.id}?from=master`);
   const status = statusBucket(p);
+  const drag = statusMove.dragSource(p);
+  const saving = statusMove.savingId === p.id;
+  const statusControl = (
+    <ProjectStatusSelect
+      value={status}
+      projectName={p.name}
+      className="px-2.5 py-1 text-[11px] font-bold"
+      editable={statusMove.canMove(p)}
+      saving={saving}
+      isAllowed={(to) => statusMove.canMove(p, to)}
+      onChange={(to) => void statusMove.changeStatus(p, to)}
+    />
+  );
   const due = fmtDate(p.endDate);
   return (
     <div
       role="button"
       tabIndex={0}
+      {...drag}
+      aria-busy={saving || undefined}
       onClick={open}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } }}
-      className="group cursor-pointer bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm hover:shadow-md hover:border-indigo-300 dark:hover:border-indigo-500/40 transition-all p-3.5 space-y-2.5"
+      className={classNames(
+        'group bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm hover:shadow-md hover:border-indigo-300 dark:hover:border-indigo-500/40 transition-all p-3.5 space-y-2.5',
+        drag.draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
+        statusMove.draggingId === p.id && 'opacity-50 ring-2 ring-indigo-400/60',
+        saving && 'opacity-70',
+      )}
     >
       {/* Top — index + identity + status */}
       <div className="flex items-start justify-between gap-3">
@@ -383,9 +469,7 @@ function ProjectMobileCard({ p, index }: { p: MasterProject; index: number }) {
             </div>
           </div>
         </div>
-        <span className={classNames('shrink-0 inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap border', projectStatusBadgeClass(status))}>
-          {projectStatusLabel(status)}
-        </span>
+        {statusControl}
       </div>
 
       {/* Progress (left) + due date & countdown (right) — one compact row */}
@@ -429,16 +513,36 @@ function Td({ children, className, onClick }: { children: ReactNode; className?:
   return <td onClick={onClick} className={classNames('py-2.5 px-3 align-middle border-b border-slate-100 dark:border-slate-800/70', className)}>{children}</td>;
 }
 
-function ProjectTableRow({ p, index }: { p: MasterProject; index: number }) {
+function ProjectTableRow({ p, index, statusMove }: { p: MasterProject; index: number; statusMove: ProjectStatusMove<MasterProject> }) {
   const router = useRouter();
   // `from=master` lets the (shared) project details page render Master-Dashboard
   // breadcrumbs/back-navigation instead of the Development hierarchy.
   const open = () => router.push(`/dashboard/projects/${p.id}?from=master`);
   const status = statusBucket(p);
+  const drag = statusMove.dragSource(p);
+  const saving = statusMove.savingId === p.id;
+  const statusControl = (
+    <ProjectStatusSelect
+      value={status}
+      projectName={p.name}
+      className="px-2.5 py-1 text-[11px] font-bold"
+      editable={statusMove.canMove(p)}
+      saving={saving}
+      isAllowed={(to) => statusMove.canMove(p, to)}
+      onChange={(to) => void statusMove.changeStatus(p, to)}
+    />
+  );
   return (
     <tr
+      {...drag}
+      aria-busy={saving || undefined}
       onClick={open}
-      className="group cursor-pointer bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
+      className={classNames(
+        'group bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors',
+        drag.draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
+        statusMove.draggingId === p.id && 'opacity-50',
+        saving && 'opacity-70',
+      )}
     >
       <Td className="text-center text-xs font-semibold text-slate-400 tabular-nums">{index + 1}</Td>
 
@@ -463,9 +567,7 @@ function ProjectTableRow({ p, index }: { p: MasterProject; index: number }) {
 
       {/* Status badge (saved status) */}
       <Td>
-        <span className={classNames('inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap border', projectStatusBadgeClass(status))}>
-          {projectStatusLabel(status)}
-        </span>
+        {statusControl}
       </Td>
 
       {/* Team — avatar stack with member count beneath */}

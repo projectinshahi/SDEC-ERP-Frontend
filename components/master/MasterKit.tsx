@@ -30,8 +30,8 @@ export interface MasterResource<T> {
   errorMsg: string;
   /** Full reload — shows the loading skeleton (use on first load / retry). */
   reload: () => void;
-  /** Silent background refresh — keeps current data on screen, no skeleton. */
-  refresh: () => void;
+  /** Silent background refresh — keeps current data on screen, no skeleton. Resolves when done. */
+  refresh: () => Promise<void>;
   isRefreshing: boolean;
   lastUpdated: Date | null;
   isLoading: boolean;

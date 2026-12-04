@@ -34,6 +34,21 @@ export async function updateProjectApi(id: string, data: any): Promise<any> {
 }
 
 /**
+ * Change ONLY a project's saved status (drag-and-drop / status dropdown).
+ * PATCH /projects/:id/status — same permission checks as updateProjectApi.
+ */
+export async function updateProjectStatusApi(
+  id: string,
+  status: string,
+): Promise<{ id: string; status: string; is_archived: boolean; updatedAt: string }> {
+  const response = await apiClient.patch<{ data: { id: string; status: string; is_archived: boolean; updatedAt: string } }>(
+    `/projects/${id}/status`,
+    { status },
+  );
+  return response.data.data;
+}
+
+/**
  * Archive a project (soft-delete) via backend Express API
  */
 export async function archiveProjectApi(id: string): Promise<any> {
