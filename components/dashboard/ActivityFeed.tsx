@@ -17,6 +17,12 @@ export interface ActivityFeedProps {
   onRetry?: () => void;
   onClear?: () => void;
   isClearing?: boolean;
+  /**
+   * Show every row the API returned. For non-admins the server already returns only
+   * the rows their permissions cover, so nothing is filtered here. Admins (unfiltered
+   * org-wide feed) keep the curated dev-work type list below.
+   */
+  showAllTypes?: boolean;
 }
 
 const formatRelativeTime = (dateString: string) => {
@@ -44,6 +50,7 @@ export function ActivityFeed({
   onRetry,
   onClear,
   isClearing = false,
+  showAllTypes = false,
 }: ActivityFeedProps) {
   const [isClearModalOpen, setIsClearModalOpen] = useState(false);
 
@@ -74,7 +81,7 @@ export function ActivityFeed({
     'task_moved_board'
   ];
 
-  const filteredActivities = activities?.filter(a => ALLOWED_ACTIVITY_TYPES.includes(a.type)) || [];
+  const filteredActivities = (showAllTypes ? activities : activities?.filter(a => ALLOWED_ACTIVITY_TYPES.includes(a.type))) || [];
 
   // Determine if feed is empty
   const isEmpty = filteredActivities.length === 0;
@@ -118,7 +125,9 @@ export function ActivityFeed({
       case 'attachment_uploaded': return { label: 'Attachment Added', variant: 'info' as any };
       case 'attachment_removed': return { label: 'Attachment Removed', variant: 'danger' as any };
       case 'mention': return { label: 'Mention', variant: 'warning' as any };
-      default: return { label: 'System', variant: 'info' as any };
+      // Only reachable for showAllTypes rows (every admin-listed type has a case above):
+      // 'password_changed' → 'Password Changed', 'lead_created' → 'Lead Created'.
+      default: return { label: type.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()), variant: 'info' as any };
     }
   };
 

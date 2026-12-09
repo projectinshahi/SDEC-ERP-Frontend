@@ -28,6 +28,7 @@ export interface ApiAttendanceSummary {
   late_after_lunch: number;
   leave_full_day: number;
   leave_half_day: number;
+  half_day?: number;
   absent: number;
 }
 
@@ -161,11 +162,13 @@ export async function fetchEmployeeMonthlyAttendance(employeeId: number, month: 
 }
 
 /**
- * GET /hr/attendance/summary
- * Fetch aggregated status counts.
+ * GET /hr/attendance/summary[?date=YYYY-MM-DD]
+ * Fetch aggregated status counts — all-time, or for one day when `date` is given.
  */
-export async function fetchAttendanceSummary(): Promise<ApiAttendanceSummary> {
-  const res = await apiClient.get<{ success: boolean; data: ApiAttendanceSummary }>('/hr/attendance/summary');
+export async function fetchAttendanceSummary(date?: string): Promise<ApiAttendanceSummary> {
+  const res = await apiClient.get<{ success: boolean; data: ApiAttendanceSummary }>(
+    date ? `/hr/attendance/summary?date=${encodeURIComponent(date)}` : '/hr/attendance/summary',
+  );
   return res.data?.data ?? { present: 0, late: 0, absent: 0 };
 }
 

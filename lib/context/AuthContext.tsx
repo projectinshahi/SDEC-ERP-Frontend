@@ -40,6 +40,12 @@ interface AuthState {
 }
 
 interface AuthContextValue extends AuthState {
+  /**
+   * False until this page load's first /auth/me sync has finished (success, network
+   * failure or no session). Until then `user.permissions` is the localStorage copy,
+   * which can still hold a permission an admin has since revoked.
+   */
+  permissionsVerified: boolean;
   login: (email: string, password: string) => Promise<void>;
   logout: () => void;
   updateUser: (user: AuthUser) => void;
@@ -61,6 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     isAuthenticated: false,
     isLoading: true,   // true until localStorage is checked
   });
+  const [permissionsVerified, setPermissionsVerified] = useState(false);
 
   // Rehydrate session from localStorage on first render
   useEffect(() => {
@@ -160,7 +167,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     // refreshUser only setStates after an awaited fetch (not synchronous).
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    refreshUser();
+    refreshUser().finally(() => setPermissionsVerified(true));
     if (typeof window === 'undefined') return;
     const onFocus = () => refreshUser();
     window.addEventListener('focus', onFocus);
@@ -245,7 +252,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ ...state, login, logout, updateUser }}>
+    <AuthContext.Provider value={{ ...state, permissionsVerified, login, logout, updateUser }}>
       {children}
     </AuthContext.Provider>
   );

@@ -57,7 +57,8 @@ export interface FinanceOverview {
   incomeCount: number;
   expenseCount: number;
   transactionCount: number;
-  recentTransactions: FinanceTransaction[];
+  /** Omitted for callers without finance.dashboard.view / finance.transactions.view (reports-only). */
+  recentTransactions?: FinanceTransaction[];
 }
 
 export interface IncomePayload {
