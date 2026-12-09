@@ -51,6 +51,17 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     applyTheme(t);
   }, []);
 
+  // Follow theme changes made in another tab/window of the app.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== STORAGE_KEY || (e.newValue !== 'dark' && e.newValue !== 'light')) return;
+      setThemeState(e.newValue);
+      applyTheme(e.newValue);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
   const setTheme = useCallback((t: Theme) => {
     setThemeState(t);
     applyTheme(t);

@@ -4,9 +4,9 @@ import Link from 'next/link';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { useLogout } from '@/lib/hooks/useLogout';
 import { useProject } from '@/lib/context/ProjectContext';
-import { useTheme } from '@/lib/hooks/useTheme';
-import { LogOut, Menu, FolderDot, ChevronDown, Search, HelpCircle, Sun, Moon } from 'lucide-react';
+import { LogOut, Menu, FolderDot, ChevronDown, Search, HelpCircle } from 'lucide-react';
 import { NotificationBell } from './notifications/NotificationBell';
+import { ThemeDragToggle } from './ThemeDragToggle';
 
 interface NavbarProps {
   onMenuClick?: () => void;
@@ -18,7 +18,6 @@ interface NavbarProps {
 export const Navbar = ({ onMenuClick }: NavbarProps) => {
   const { user } = useAuth();
   const { projects, activeProject, setActiveProjectId, isLoading } = useProject();
-  const { theme, toggleTheme } = useTheme();
   const handleLogout = useLogout();
 
   return (
@@ -49,15 +48,8 @@ export const Navbar = ({ onMenuClick }: NavbarProps) => {
 
         {/* Right: User Info and Actions */}
         <div className="flex items-center gap-2 sm:gap-3.5 ml-auto">
-          {/* Theme toggle — light / dark */}
-          <button
-            onClick={toggleTheme}
-            className="p-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-zinc-200 transition-colors"
-            title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            aria-label="Toggle dark mode"
-          >
-            {theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}
-          </button>
+          {/* Theme toggle — drag sun ⇄ moon (light / dark) */}
+          <ThemeDragToggle />
 
           {/* Help Icon */}
           <button
