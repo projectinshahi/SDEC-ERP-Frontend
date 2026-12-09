@@ -3,7 +3,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { Clock, AlertTriangle, CalendarClock, CheckCircle2, Inbox, RefreshCw } from 'lucide-react';
-import { Card } from '@/components/Card';
 import { Button } from '@/components/Button';
 import { useToast } from '@/lib/hooks/useToast';
 import { fetchMyFollowUps, completeFollowUp } from '@/lib/api/leadQualification';
@@ -68,23 +67,24 @@ export function FollowUpRemindersWidget() {
   const totalCount = data?.counts ? data.counts.overdue + data.counts.today + data.counts.upcoming : 0;
 
   const renderItem = (fu: FollowUp) => (
-    <div key={fu.id} className="flex items-start justify-between gap-3 p-3 bg-gray-50 dark:bg-gray-800/50 rounded-lg">
+    <div key={fu.id} className="clay-inset flex items-start justify-between gap-3 p-3 rounded-2xl">
       <div className="min-w-0">
         <Link
           href={fu.leadId ? `/dashboard/sales/pipeline/${fu.leadId}` : '#'}
-          className="text-sm font-medium text-gray-800 dark:text-gray-100 hover:text-blue-600 break-words"
+          className="text-sm font-medium text-gray-800 dark:text-gray-100 hover:text-indigo-600 dark:hover:text-indigo-300 break-words"
         >
           {fu.title}
         </Link>
-        <p className="text-xs text-gray-400 mt-0.5">
+        <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
           {fu.lead?.customer?.company || fu.lead?.title || ''} · due {dueLabel(fu.scheduledDate)}
         </p>
       </div>
       <button
         onClick={() => handleComplete(fu.id)}
         disabled={completingId === fu.id}
-        className="shrink-0 p-1.5 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/20 rounded transition-colors disabled:opacity-50"
+        className="clay-btn shrink-0 p-1.5 text-gray-400 hover:text-emerald-600 dark:text-gray-500 dark:hover:text-emerald-400 disabled:opacity-50 outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
         title="Mark complete"
+        aria-label="Mark complete"
       >
         <CheckCircle2 size={18} />
       </button>
@@ -92,23 +92,30 @@ export function FollowUpRemindersWidget() {
   );
 
   return (
-    <Card className="h-full bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl">
-      <div className="flex items-center justify-between border-b border-gray-100 dark:border-gray-800 px-6 py-4">
-        <div className="flex items-center gap-2.5">
-          <Clock size={18} className="text-indigo-600" />
-          <h2 className="text-lg font-bold text-gray-800 dark:text-gray-100">Follow-up Reminders</h2>
+    <section className="clay rounded-3xl h-full flex flex-col min-w-0" aria-labelledby="follow-ups-title">
+      <div className="flex items-center justify-between gap-3 px-5 sm:px-6 pt-5 pb-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="clay-tile w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-amber-100 text-amber-600 dark:bg-amber-500/20 dark:text-amber-300">
+            <Clock size={17} aria-hidden="true" />
+          </span>
+          <h2 id="follow-ups-title" className="text-base font-semibold text-gray-900 dark:text-gray-50">Follow-up Reminders</h2>
           {totalCount > 0 && (
-            <span className="text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-300 px-2 py-0.5 rounded-full">
+            <span className="clay-inset text-xs font-semibold text-indigo-600 dark:text-indigo-300 px-2.5 py-0.5 rounded-full tabular-nums">
               {totalCount}
             </span>
           )}
         </div>
-        <button onClick={load} className="p-1 text-gray-400 hover:text-indigo-600 rounded" title="Refresh">
+        <button
+          onClick={load}
+          className="clay-btn p-2 text-gray-400 hover:text-indigo-600 dark:text-gray-500 dark:hover:text-indigo-300 outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          title="Refresh"
+          aria-label="Refresh follow-ups"
+        >
           <RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} />
         </button>
       </div>
 
-      <div className="p-6 space-y-5 max-h-[420px] overflow-y-auto">
+      <div className="px-5 sm:px-6 pb-6 space-y-5 max-h-[420px] overflow-y-auto">
         {isLoading ? (
           <p className="text-sm text-gray-500">Loading reminders…</p>
         ) : isError ? (
@@ -139,6 +146,6 @@ export function FollowUpRemindersWidget() {
           })
         )}
       </div>
-    </Card>
+    </section>
   );
 }

@@ -181,8 +181,9 @@ export const NotificationBell = () => {
     <div className="relative" ref={dropdownRef}>
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="p-2 relative hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg text-gray-600 dark:text-gray-300 transition-colors"
+        className="clay-btn p-2 relative text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100 outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
         aria-label="Notifications"
+        aria-expanded={isOpen}
       >
         <Bell size={20} />
         {/* Unread COUNT badge. This was previously a bare dot, so the bell showed
@@ -192,7 +193,7 @@ export const NotificationBell = () => {
             "99+" matches the existing badge convention used elsewhere in the app. */}
         {unreadCount > 0 && (
           <span
-            className="absolute -top-0.5 -right-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white dark:ring-gray-900"
+            className="absolute -top-0.5 -right-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-[var(--clay-surface)]"
             aria-label={`${unreadCount} unread notifications`}
           >
             {unreadCount > 99 ? '99+' : unreadCount}
@@ -201,9 +202,11 @@ export const NotificationBell = () => {
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white dark:bg-gray-800 rounded-xl shadow-xl border border-gray-200 dark:border-gray-700 z-50 overflow-hidden flex flex-col max-h-[85vh]">
+        // Phones: pinned under the floating navbar, full width minus a margin, so it
+        // can never run off the left edge; sm+: anchored to the bell as before.
+        <div className="clay fixed inset-x-3 top-[4.75rem] sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:mt-3 sm:w-96 rounded-2xl z-50 overflow-hidden flex flex-col max-h-[80vh] sm:max-h-[85vh]">
           {/* Header */}
-          <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-700/60 flex items-center justify-between bg-gray-50/50 dark:bg-gray-800/50">
+          <div className="shrink-0 px-4 py-3 border-b border-gray-100 dark:border-white/5 flex items-center justify-between bg-[var(--clay-surface-muted)]">
             <h3 className="font-semibold text-gray-900 dark:text-white">Notifications</h3>
             {unreadCount > 0 && (
               <button
@@ -217,7 +220,8 @@ export const NotificationBell = () => {
           </div>
 
           {/* Filters */}
-          <div className="flex px-4 py-2 gap-2 border-b border-gray-100 dark:border-gray-700/60 overflow-x-auto scrollbar-hide">
+          {/* shrink-0: an overflow-x row in a height-capped flex column otherwise collapses */}
+          <div className="shrink-0 flex px-4 py-2 gap-2 border-b border-gray-100 dark:border-gray-700/60 overflow-x-auto scrollbar-hide">
             {['all', 'unread', 'assignments', 'status updates'].map(f => (
               <button
                 key={f}
@@ -233,7 +237,7 @@ export const NotificationBell = () => {
           </div>
 
           {/* List */}
-          <div className="overflow-y-auto flex-1 bg-white dark:bg-gray-800">
+          <div className="overflow-y-auto flex-1">
             {notifications.length === 0 ? (
               <div className="px-4 py-12 text-center text-gray-500 dark:text-gray-400 flex flex-col items-center">
                 <Bell size={24} className="mb-2 opacity-50" />

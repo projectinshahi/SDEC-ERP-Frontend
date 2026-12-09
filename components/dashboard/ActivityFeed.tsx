@@ -3,7 +3,6 @@
 import React, { useState } from 'react';
 
 import { Activity, RefreshCw, AlertTriangle, Inbox, CheckCircle2, Clock } from 'lucide-react';
-import { Card, CardHeader, CardBody } from '@/components/Card';
 import { Badge } from '@/components/Badge';
 import { Button } from '@/components/Button';
 import { ActivityRowSkeleton } from '../ui/Skeleton';
@@ -136,15 +135,17 @@ export function ActivityFeed({
   };
 
   return (
-    <Card className="h-full border border-gray-200 dark:border-gray-800 shadow-sm !bg-white dark:!bg-gray-900 !border-gray-200 dark:!border-gray-800">
-      <CardHeader className="flex items-center justify-between border-b border-gray-100 dark:border-gray-800 px-6 py-4">
-        <div className="flex items-center gap-2.5">
-          <Activity size={18} className="text-indigo-600 dark:text-indigo-400" />
-          <h2 className="text-lg font-bold text-gray-800 dark:text-gray-100">Recent Activity</h2>
+    <section className="clay rounded-3xl h-full flex flex-col min-w-0" aria-labelledby="recent-activity-title">
+      <div className="flex items-center justify-between gap-3 px-5 sm:px-6 pt-5 pb-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="clay-tile w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-indigo-100 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-300">
+            <Activity size={17} aria-hidden="true" />
+          </span>
+          <h2 id="recent-activity-title" className="text-base font-semibold text-gray-900 dark:text-gray-50">Recent Activity</h2>
         </div>
         {!isLoading && !isError && filteredActivities.length > 0 && (
           <div className="flex items-center gap-3">
-            <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-500/15 px-2.5 py-1 rounded-full shrink-0">
+            <span className="clay-inset text-xs font-semibold text-indigo-600 dark:text-indigo-300 px-3 py-1 rounded-full shrink-0 tabular-nums">
               {filteredActivities.length} total
             </span>
             {onClear && (
@@ -160,12 +161,12 @@ export function ActivityFeed({
             )}
           </div>
         )}
-      </CardHeader>
-      
-      <CardBody className="p-6 overflow-y-auto max-h-[400px] custom-scrollbar">
+      </div>
+
+      <div className="px-3 sm:px-4 pb-4 overflow-y-auto max-h-[400px] custom-scrollbar">
         {/* 1. Loading State */}
         {isLoading ? (
-          <div className="space-y-1">
+          <div className="space-y-1 px-2">
             {Array.from({ length: 4 }).map((_, idx) => (
               <ActivityRowSkeleton key={idx} />
             ))}
@@ -173,8 +174,8 @@ export function ActivityFeed({
         ) : isError ? (
           /* 2. Error State */
           <div className="flex flex-col items-center justify-center min-h-[260px] text-center p-4">
-            <div className="w-12 h-12 bg-rose-50 dark:bg-rose-500/15 rounded-full flex items-center justify-center text-rose-500 mb-4 animate-bounce">
-              <AlertTriangle size={24} />
+            <div className="clay-tile w-12 h-12 rounded-2xl flex items-center justify-center mb-4 bg-rose-100 text-rose-600 dark:bg-rose-500/20 dark:text-rose-300">
+              <AlertTriangle size={22} aria-hidden="true" />
             </div>
             <h3 className="text-sm font-bold text-gray-850 dark:text-gray-100">
               Failed to load activity feed
@@ -197,8 +198,8 @@ export function ActivityFeed({
         ) : isEmpty ? (
           /* 3. Empty State */
           <div className="flex flex-col items-center justify-center min-h-[260px] text-center p-4">
-            <div className="w-12 h-12 bg-gray-50 dark:bg-gray-800 rounded-full flex items-center justify-center text-gray-400 dark:text-gray-500 mb-4">
-              <Inbox size={22} />
+            <div className="clay-inset w-12 h-12 rounded-2xl flex items-center justify-center text-gray-400 dark:text-gray-500 mb-4">
+              <Inbox size={22} aria-hidden="true" />
             </div>
             <h3 className="text-sm font-bold text-gray-850 dark:text-gray-100">
               No recent activity
@@ -209,7 +210,7 @@ export function ActivityFeed({
           </div>
         ) : (
           /* 4. Normal Activity List presentation */
-          <div className="divide-y divide-gray-100 dark:divide-gray-800">
+          <div className="space-y-1">
             {filteredActivities.map((activity) => {
               const { label, variant } = getTypeConfig(activity.type);
 
@@ -226,9 +227,9 @@ export function ActivityFeed({
               const colorClass = avatarColors[actorName.length % avatarColors.length];
 
               return (
-                <div key={activity.id} className="flex items-center justify-between py-4 first:pt-0 last:pb-0 hover:bg-gray-50/50 dark:hover:bg-slate-800/30 transition-colors px-2 -mx-2 rounded-lg">
-                  <div className="flex items-center gap-3.5 min-w-0 flex-1 pr-4">
-                    <div className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold shrink-0 shadow-sm ${colorClass}`}>
+                <div key={activity.id} className="flex items-center justify-between gap-3 rounded-2xl px-3 py-3 transition-colors hover:bg-[var(--clay-surface-muted)]">
+                  <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                    <div className={`clay-tile w-10 h-10 rounded-2xl flex items-center justify-center text-sm font-bold shrink-0 ${colorClass}`}>
                       {avatarChar}
                     </div>
 
@@ -242,19 +243,25 @@ export function ActivityFeed({
                       <div className="flex items-center gap-1.5 mt-1 text-gray-500 dark:text-gray-400 text-xs">
                         <Clock size={12} className="shrink-0 text-gray-400 dark:text-gray-500" />
                         <span className="truncate">{formatRelativeTime(activity.created_at)}</span>
+                        {/* Phones: badge sits under the text instead of squeezing it. */}
+                        <Badge variant={variant} className="sm:hidden ml-1 shrink-0 select-none">
+                          {label}
+                        </Badge>
                       </div>
                     </div>
                   </div>
                   
-                  <Badge variant={variant} className="shrink-0 select-none">
-                    {label}
-                  </Badge>
+                  <span className="hidden sm:block shrink-0">
+                    <Badge variant={variant} className="select-none">
+                      {label}
+                    </Badge>
+                  </span>
                 </div>
               );
             })}
           </div>
         )}
-      </CardBody>
+      </div>
 
       {/* Clear Confirmation Modal */}
       <Modal
@@ -281,6 +288,6 @@ export function ActivityFeed({
           </Button>
         </div>
       </Modal>
-    </Card>
+    </section>
   );
 }
