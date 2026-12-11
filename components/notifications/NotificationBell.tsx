@@ -2,14 +2,38 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { Bell, Check, Circle, AlertCircle, MessageSquare, Paperclip, UserPlus, FileText } from 'lucide-react';
-import { useNotificationsApi, type Notification as AppNotification } from '@/lib/api/notifications';
+import {
+  useNotificationsApi, notifyNotificationsChanged, NOTIFICATIONS_CHANGED_EVENT,
+  type Notification as AppNotification,
+} from '@/lib/api/notifications';
 import { useAuth } from '@/lib/hooks/useAuth';
+import { useToast } from '@/lib/hooks/useToast';
 import { useRouter } from 'next/navigation';
-import { getModuleAccess, resolveModule, withModuleContext } from '@/lib/permissions/moduleAccess';
+import { notificationTarget, withCurrentModule } from '@/lib/notifications/notificationTarget';
 import { formatDistanceToNow } from 'date-fns';
 import { io, Socket } from 'socket.io-client';
 
 const SOCKET_URL = process.env.NEXT_PUBLIC_SOCKET_URL || process.env.NEXT_PUBLIC_API_URL?.replace('/api', '') || 'http://localhost:3001';
+
+/** Per-type icon — shared with the /dashboard/notifications page. */
+export function notificationIcon(type: string) {
+  switch (type) {
+    case 'assignment':
+    case 'reassignment':
+      return <UserPlus size={16} className="text-blue-500" />;
+    case 'status_change':
+      return <Circle size={16} className="text-emerald-500" />;
+    case 'escalation':
+      return <AlertCircle size={16} className="text-rose-500" />;
+    case 'discussion':
+    case 'mention':
+      return <MessageSquare size={16} className="text-amber-500" />;
+    case 'attachment':
+      return <Paperclip size={16} className="text-gray-500" />;
+    default:
+      return <FileText size={16} className="text-indigo-500" />;
+  }
+}
 
 export const NotificationBell = () => {
   const [isOpen, setIsOpen] = useState(false);
@@ -19,9 +43,21 @@ export const NotificationBell = () => {
 
   const { fetchNotifications, markAsRead, markAllAsRead } = useNotificationsApi();
   const { user } = useAuth();
+  const { toast } = useToast();
   const router = useRouter();
   const dropdownRef = useRef<HTMLDivElement>(null);
   const socketRef = useRef<Socket | null>(null);
+  // Bumped per load and on user change; a response whose seq is stale is dropped.
+  const loadSeqRef = useRef(0);
+  const userId = user?.id;
+
+  // Signed-in user changed (logout / login as someone else): drop the previous user's
+  // list + count at once and invalidate any request still in flight for them.
+  useEffect(() => {
+    loadSeqRef.current++;
+    setNotifications([]);
+    setUnreadCount(0);
+  }, [userId]);
 
   useEffect(() => {
     const token = typeof window !== 'undefined' ? localStorage.getItem('authToken') : null;
@@ -49,6 +85,7 @@ export const NotificationBell = () => {
           console.log('[NotificationBell] Received new notification:', newNotif);
           setNotifications(prev => [newNotif, ...prev]);
           setUnreadCount(prev => prev + 1);
+          notifyNotificationsChanged('bell'); // an open Notifications page picks it up too
         });
       }
     }
@@ -63,10 +100,15 @@ export const NotificationBell = () => {
 
   useEffect(() => {
     const token = typeof window !== 'undefined' ? localStorage.getItem('authToken') : null;
-    if (user && token) {
-      loadNotifications();
-    }
-  }, [filter, user]);
+    if (!user || !token) return;
+    loadNotifications();
+    // The Notifications page marked something read → re-fetch so list + badge match.
+    const onChanged = (e: Event) => {
+      if ((e as CustomEvent).detail !== 'bell') loadNotifications();
+    };
+    window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, onChanged);
+  }, [filter, userId]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -79,7 +121,9 @@ export const NotificationBell = () => {
   }, []);
 
   const loadNotifications = async () => {
+    const seq = ++loadSeqRef.current;
     const data = await fetchNotifications(1, 20, filter);
+    if (seq !== loadSeqRef.current) return; // superseded (newer filter/load or user changed)
     setNotifications(data.notifications || []);
     setUnreadCount(data.unreadCount || 0);
   };
@@ -91,64 +135,19 @@ export const NotificationBell = () => {
         prev.map(n => n.id === notif.id ? { ...n, is_read: true } : n)
       );
       setUnreadCount(prev => Math.max(0, prev - 1));
+      notifyNotificationsChanged('bell');
     }
     setIsOpen(false);
 
-    // Related-card routing, driven by the notification's OWN entity_type/entity_id.
-    // Previously only blocker/bug/my_task/lead were handled, so notifications for
-    // deals, meetings, targets, teams, projects and incentives marked themselves
-    // read, closed the dropdown and then navigated NOWHERE — a silent dead end
-    // (166 deal + 33 meeting + 15 target + 12 team + 6 project + 1 incentive rows
-    // exist in production today). Every type now resolves to its existing detail
-    // route; anything unmapped falls back to its module list rather than doing
-    // nothing, so a click is never a no-op.
-    const id = notif.entity_id;
-    switch (notif.entity_type) {
-      case 'blocker':
-        router.push(`/dashboard/blockers?blockerId=${id}`);
-        break;
-      case 'bug':
-        router.push(`/dashboard/bugs?bugId=${id}`);
-        break;
-      case 'my_task': {
-        // Keep the shared My Tasks page in the module the user is currently viewing.
-        // Read the location in the handler (client-only) so this component needs no
-        // useSearchParams — which would otherwise force a Suspense boundary at build.
-        const mod = resolveModule(window.location.pathname, new URLSearchParams(window.location.search).get('module'), getModuleAccess(user));
-        router.push(withModuleContext(`/dashboard/my-tasks?taskId=${id}`, mod));
-        break;
-      }
-      case 'lead':
-        // Reminder / lead notifications open the Opportunity they belong to.
-        if (id) router.push(`/dashboard/sales/pipeline/${id}`);
-        break;
-      case 'deal':
-        if (id) router.push(`/dashboard/sales/deals/${id}`);
-        break;
-      case 'marketing_content':
-        if (id) router.push(`/dashboard/marketing/content/${id}`);
-        break;
-      case 'target':
-        if (id) router.push(`/dashboard/sales/targets/${id}`);
-        break;
-      case 'project':
-        if (id) router.push(`/dashboard/projects/${id}`);
-        break;
-      case 'meeting':
-        router.push('/dashboard/meetings');
-        break;
-      case 'team':
-        router.push('/dashboard/sales/teams');
-        break;
-      case 'incentive':
-        router.push('/dashboard/sales/incentives');
-        break;
-      default:
-        // Unknown/legacy type: do not navigate blindly to a guessed route, but do
-        // not fail silently either — surface it for diagnosis.
-        console.warn('[NotificationBell] No route mapped for entity_type:', notif.entity_type);
-        break;
+    // Related-card routing (shared with the Notifications page). Navigates only when
+    // the user can open the target module/route — the same rule as the route guard.
+    const target = notificationTarget(notif, user);
+    if (!target) return;
+    if (!target.allowed) {
+      toast("You don't have access to this item.", 'warning');
+      return;
     }
+    router.push(target.href);
   };
 
   const handleMarkAllRead = async (e: React.MouseEvent) => {
@@ -156,25 +155,7 @@ export const NotificationBell = () => {
     await markAllAsRead();
     setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
     setUnreadCount(0);
-  };
-
-  const getIcon = (type: string) => {
-    switch (type) {
-      case 'assignment':
-      case 'reassignment':
-        return <UserPlus size={16} className="text-blue-500" />;
-      case 'status_change':
-        return <Circle size={16} className="text-emerald-500" />;
-      case 'escalation':
-        return <AlertCircle size={16} className="text-rose-500" />;
-      case 'discussion':
-      case 'mention':
-        return <MessageSquare size={16} className="text-amber-500" />;
-      case 'attachment':
-        return <Paperclip size={16} className="text-gray-500" />;
-      default:
-        return <FileText size={16} className="text-indigo-500" />;
-    }
+    notifyNotificationsChanged('bell');
   };
 
   return (
@@ -241,7 +222,7 @@ export const NotificationBell = () => {
             {notifications.length === 0 ? (
               <div className="px-4 py-12 text-center text-gray-500 dark:text-gray-400 flex flex-col items-center">
                 <Bell size={24} className="mb-2 opacity-50" />
-                <p className="text-sm">No notifications found.</p>
+                <p className="text-sm">{filter === 'unread' ? "You're all caught up" : 'No notifications yet'}</p>
               </div>
             ) : (
               <div className="divide-y divide-gray-50 dark:divide-gray-700/50">
@@ -256,7 +237,7 @@ export const NotificationBell = () => {
                       <span className="absolute left-2 top-1/2 -translate-y-1/2 w-1.5 h-1.5 bg-blue-500 rounded-full" />
                     )}
                     <div className="flex-shrink-0 mt-0.5 w-8 h-8 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center">
-                      {getIcon(notif.type)}
+                      {notificationIcon(notif.type)}
                     </div>
                     <div className="flex-1 min-w-0 pr-2">
                       <p className={`text-sm ${!notif.is_read ? 'font-semibold text-gray-900 dark:text-white' : 'font-medium text-gray-700 dark:text-gray-200'}`}>
@@ -273,6 +254,19 @@ export const NotificationBell = () => {
                 ))}
               </div>
             )}
+          </div>
+
+          {/* Footer */}
+          <div className="shrink-0 border-t border-gray-100 dark:border-white/5 bg-[var(--clay-surface-muted)]">
+            <button
+              onClick={() => {
+                setIsOpen(false);
+                router.push(withCurrentModule('/dashboard/notifications', user));
+              }}
+              className="w-full px-4 py-2.5 text-xs font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 transition-colors"
+            >
+              View all
+            </button>
           </div>
         </div>
       )}
